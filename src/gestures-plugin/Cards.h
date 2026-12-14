@@ -9,6 +9,7 @@
 
 #include "Look.h"
 #include "QrEncode.h"
+#include "ToastProtocol.h"
 
 #include <windows.h>
 
@@ -32,7 +33,6 @@ enum class ConfirmIcon { Power, Restart, SignOut, Sleep };
 enum class BubbleState { Result, NoService, NoPlugin, Failed };
 
 // Quicker-style stacked notification: Info is orange, Result is blue.
-enum class ToastKind { Info, Result };
 
 // A button of the bar by words just selected (划词工具条): its icon (a
 // builtin's own, or its kind of action) and its name.
