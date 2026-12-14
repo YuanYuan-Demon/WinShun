@@ -247,6 +247,8 @@ private slots:
                 changed = !changed.toBool();
             else if (changed.typeId() == QMetaType::Int)
                 changed = changed.toInt() + 50; // a clamped one still moves: 5 -> 25, 150 -> 200
+            else if (changed.typeId() == QMetaType::QString && name == u"quickPanelRules"_s)
+                changed = editor.quickPanelExample();
             else
                 QFAIL(qPrintable(u"a writable property of an unknown kind: "_s + name));
 
@@ -290,7 +292,8 @@ private slots:
 
         // The properties this walks are the settings (a guard against walking nothing).
         QVERIFY2(tried.contains(u"cornersInExcluded"_s) && tried.contains(u"cornerDelay"_s) && tried.contains(u"trail"_s)
-                && tried.contains(u"brightnessStep"_s),
+                && tried.contains(u"brightnessStep"_s) && tried.contains(u"quickPanel"_s)
+                && tried.contains(u"quickPanelRules"_s),
             qPrintable(tried.join(u',')));
     }
 };

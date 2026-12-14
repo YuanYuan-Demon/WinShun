@@ -69,7 +69,7 @@ Column {
             }
         }
         SettingRow {
-            visible: page.editor.quickPanel
+            shown: page.editor.quickPanel
             title: qsTr("快捷面板动作")
             description: qsTr("独立 JSON 配置，bar:1 至 bar:8 按顺序排列；留空使用默认动作。支持 do、keys、open、type、run 和 name。无有效动作时不拦截长按右键。")
 
