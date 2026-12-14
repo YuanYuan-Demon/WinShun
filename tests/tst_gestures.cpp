@@ -11,6 +11,7 @@
 #include "Brightness.h"
 #include "EditorWire.h"
 #include "Gesture.h"
+#include "ToastProtocol.h"
 
 #include <QImage>
 #include <QTest>
@@ -1560,6 +1561,29 @@ private slots:
         settings.quickPanel = true;
         settings.barOnly = true;
         QVERIFY(!activeSettings(settings).quickPanel);
+    }
+
+    void toastProtocolValidatesMessages()
+    {
+        const std::wstring text = L"BIN: 101\nDEC: 5\nHEX: 5";
+        ToastWireHeader header {1, static_cast<std::uint32_t>(ToastKind::Result), 5000, static_cast<std::uint32_t>(text.size())};
+        std::vector<char> payload(sizeof header + (text.size() + 1) * sizeof(wchar_t));
+        std::memcpy(payload.data(), &header, sizeof header);
+        std::memcpy(payload.data() + sizeof header, text.c_str(), (text.size() + 1) * sizeof(wchar_t));
+        COPYDATASTRUCT data {kToastCopyDataTag, static_cast<DWORD>(payload.size()), payload.data()};
+
+        const auto parsed = toastMessageFromCopyData(&data);
+        QVERIFY(parsed.has_value());
+        QVERIFY(parsed->kind == ToastKind::Result);
+        QCOMPARE(parsed->durationMs, UINT(5000));
+        QVERIFY(parsed->text == text);
+
+        data.dwData = 0;
+        QVERIFY(!toastMessageFromCopyData(&data).has_value());
+        data.dwData = kToastCopyDataTag;
+        ++header.textChars;
+        std::memcpy(payload.data(), &header, sizeof header);
+        QVERIFY(!toastMessageFromCopyData(&data).has_value());
     }
 
     void sessionStateMachineIssue436()

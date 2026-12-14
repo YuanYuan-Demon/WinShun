@@ -21,6 +21,7 @@ add_executable(WinShunGestures
     EditorStub.cpp EditorStub.h
     Engine.cpp Engine.h
     Gesture.cpp Gesture.h
+    ToastProtocol.h
     Look.h
     QrEncode.cpp QrEncode.h
     Selection.cpp Selection.h

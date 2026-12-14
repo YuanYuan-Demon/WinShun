@@ -31,6 +31,9 @@ enum class ConfirmIcon { Power, Restart, SignOut, Sleep };
 // there is none (no service set up, no translate plugin, it failed).
 enum class BubbleState { Result, NoService, NoPlugin, Failed };
 
+// Quicker-style stacked notification: Info is orange, Result is blue.
+enum class ToastKind { Info, Result };
+
 // A button of the bar by words just selected (划词工具条): its icon (a
 // builtin's own, or its kind of action) and its name.
 enum class BarIcon { Copy, Cut, Paste, Undo, Redo, SelectAll, Search, Find, Translate, QrCode, Keys, Open, Type, Run, Other };
@@ -58,6 +61,10 @@ public:
     // the last.
     void flash(POINT at, NoteIcon icon, const std::wstring& lead, const std::wstring& text, int ms = 900);
     void hideNote(); // gone at once (before a screenshot)
+
+    // A Quicker-style notification at the bottom-right of the pointer's monitor.
+    // Multiple messages stack; each disappears after `ms` or when its × is clicked.
+    void toast(ToastKind kind, const std::wstring& text, int ms = 5000);
 
     // Asks first, in the middle of the screen `at` is on: `title` ("关机"),
     // a line counting down from `seconds` ("5 秒后关机"), the buttons 取消

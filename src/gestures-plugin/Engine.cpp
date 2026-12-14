@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "ToastProtocol.h"
 
 #include <shellscalingapi.h>
 
@@ -1308,6 +1309,13 @@ LRESULT Engine::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM
         m_cards.pressedAt(unpackPoint(wParam));
         m_bubbleShown = m_cards.bubbleShown();
         return 0;
+    case WM_COPYDATA: {
+        const auto message = toastMessageFromCopyData(reinterpret_cast<const COPYDATASTRUCT*>(lParam));
+        if (!message)
+            return FALSE;
+        m_cards.toast(message->kind, message->text, static_cast<int>(message->durationMs));
+        return TRUE;
+    }
     case kRun: {
         std::unique_ptr<std::function<void()>> work(reinterpret_cast<std::function<void()>*>(lParam));
         (*work)();

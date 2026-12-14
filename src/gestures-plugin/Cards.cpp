@@ -52,6 +52,7 @@ constexpr wchar_t kNoteClass[] = L"WinShun.Gestures.Note";
 constexpr wchar_t kCardClass[] = L"WinShun.Gestures.Card";
 constexpr wchar_t kBubbleClass[] = L"WinShun.Gestures.Bubble";
 constexpr wchar_t kBarClass[] = L"WinShun.Gestures.SelectionBar";
+constexpr wchar_t kToastClass[] = L"WinShun.Gestures.Toast";
 constexpr wchar_t kIconResource[] = L"PHOSPHOR_GESTURES"; // RCDATA, resources/WinShunGestures.rc
 
 constexpr UINT_PTR kHideTimer = 1; // the note: its time is up
@@ -59,6 +60,7 @@ constexpr UINT_PTR kFadeTimer = 2; // the note: fading out
 constexpr UINT_PTR kRingTimer = 1; // the card: the ring and the count
 constexpr UINT_PTR kKeysTimer = 2; // the card and the bubble: ask for the keys again
 constexpr UINT_PTR kDotsTimer = 3; // the bubble, while it waits: the dots
+constexpr UINT_PTR kToastTimer = 1; // the notification stack's next expiry
 constexpr UINT kFadeMs = 120;
 constexpr UINT kFadeFrameMs = 15;
 constexpr UINT kRingMs = 33; // about 30 frames a second, only while the card is up
@@ -968,6 +970,26 @@ struct Cards::Impl {
         std::function<void()> closed;
     };
 
+    struct ToastItem {
+        ToastKind kind = ToastKind::Result;
+        std::wstring text;
+        std::vector<std::wstring> lines;
+        ULONGLONG expiresAt = 0;
+        RECT box {};
+        RECT close {};
+    };
+
+    struct ToastStack {
+        HWND window = nullptr;
+        Surface surface;
+        Screen screen;
+        POINT origin {};
+        SIZE size {};
+        std::vector<ToastItem> items; // oldest at the top, newest at the bottom
+        int hoverClose = -1;
+        int pressedClose = -1;
+    };
+
     Impl() = default;
     Impl(const Impl&) = delete;
     Impl& operator=(const Impl&) = delete;
@@ -981,6 +1003,17 @@ struct Cards::Impl {
     void hideNote();
     void fadeStep();
     LRESULT onNote(HWND window, UINT message, WPARAM w, LPARAM l);
+
+    void showToast(ToastKind kind, const std::wstring& text, int ms);
+    void layoutToast();
+    void drawToast();
+    void refreshToast();
+    void scheduleToastTimer();
+    void expireToasts();
+    void hideToasts();
+    int hitToastClose(POINT p) const;
+    void setToastHover(int index);
+    LRESULT onToast(HWND window, UINT message, WPARAM w, LPARAM l);
 
     void confirm(POINT at, ConfirmIcon icon, const std::wstring& title, const std::wstring& now, int seconds, std::function<void(bool)> done);
     void layoutCard();
@@ -1032,6 +1065,7 @@ struct Cards::Impl {
     Card card;
     Bubble bubble;
     Bar bar;
+    ToastStack toasts;
 };
 
 // ---- the windows ----
@@ -1056,6 +1090,9 @@ bool Cards::Impl::create()
     wc.lpszClassName = kBarClass;
     wc.lpfnWndProc = &Impl::proc<&Impl::onBar>;
     ::RegisterClassExW(&wc);
+    wc.lpszClassName = kToastClass;
+    wc.lpfnWndProc = &Impl::proc<&Impl::onToast>;
+    ::RegisterClassExW(&wc);
 
     const DWORD ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
     note.window = ::CreateWindowExW(ex | WS_EX_LAYERED | WS_EX_TRANSPARENT, kNoteClass, L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, instance, this);
@@ -1064,7 +1101,8 @@ bool Cards::Impl::create()
     card.window = ::CreateWindowExW(ex, kCardClass, L"", WS_POPUP | WS_CAPTION, 0, 0, 1, 1, nullptr, nullptr, instance, this);
     bubble.window = ::CreateWindowExW(ex, kBubbleClass, L"", WS_POPUP | WS_CAPTION, 0, 0, 1, 1, nullptr, nullptr, instance, this);
     bar.window = ::CreateWindowExW(ex, kBarClass, L"", WS_POPUP | WS_CAPTION, 0, 0, 1, 1, nullptr, nullptr, instance, this);
-    created = note.window && card.window && bubble.window && bar.window;
+    toasts.window = ::CreateWindowExW(ex | WS_EX_LAYERED, kToastClass, L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, instance, this);
+    created = note.window && card.window && bubble.window && bar.window && toasts.window;
     if (created) {
         card.nativeBorder = styleFrame(card.window, look);
         bubble.nativeBorder = styleFrame(bubble.window, look);
@@ -1090,7 +1128,7 @@ void Cards::Impl::destroy()
     // The windows take their timers and hotkeys with them. A window that
     // cannot be destroyed from here (this is not its thread) is told to
     // close itself, and no longer finds this object.
-    for (HWND* window : {&note.window, &card.window, &bubble.window, &bar.window}) {
+    for (HWND* window : {&note.window, &card.window, &bubble.window, &bar.window, &toasts.window}) {
         if (*window && ::IsWindow(*window)) {
             ::SetWindowLongPtrW(*window, GWLP_USERDATA, 0);
             if (!::DestroyWindow(*window))
@@ -1103,11 +1141,14 @@ void Cards::Impl::destroy()
         ::UnregisterClassW(kCardClass, instance);
         ::UnregisterClassW(kBubbleClass, instance);
         ::UnregisterClassW(kBarClass, instance);
+        ::UnregisterClassW(kToastClass, instance);
     }
     note.surface.reset();
     card.surface.reset();
     bubble.surface.reset();
     bar.surface.reset();
+    toasts.surface.reset();
+    toasts.items.clear();
     card.keys = {};
     bubble.keys = {};
     note.shown = false;
@@ -1136,6 +1177,8 @@ void Cards::Impl::relook()
         placeFrame(bubble.window, bubble.origin, bubble.size);
         blitWindow(bubble.window, bubble.surface);
     }
+    if (!toasts.items.empty())
+        refreshToast();
 }
 
 // ---- the note ----
@@ -1259,6 +1302,250 @@ LRESULT Cards::Impl::onNote(HWND window, UINT message, WPARAM w, LPARAM l)
     default:
         return ::DefWindowProcW(window, message, w, l);
     }
+}
+
+
+// ---- Quicker-style notifications ----
+
+void Cards::Impl::showToast(ToastKind kind, const std::wstring& text, int ms)
+{
+    if (!created || text.empty())
+        return;
+    const ULONGLONG now = ::GetTickCount64();
+    std::erase_if(toasts.items, [now](const ToastItem& item) { return item.expiresAt <= now; });
+    ToastItem item;
+    item.kind = kind;
+    item.text = text;
+    item.expiresAt = now + static_cast<ULONGLONG>(std::clamp(ms, 500, 60000));
+    toasts.items.push_back(std::move(item));
+    while (toasts.items.size() > 4)
+        toasts.items.erase(toasts.items.begin());
+
+    POINT cursorAt {};
+    ::GetCursorPos(&cursorAt);
+    toasts.screen = screenAt(cursorAt);
+    toasts.hoverClose = toasts.pressedClose = -1;
+    refreshToast();
+    scheduleToastTimer();
+}
+
+void Cards::Impl::layoutToast()
+{
+    const double s = toasts.screen.scale;
+    const RECT& work = toasts.screen.work;
+    const int workW = static_cast<int>(work.right - work.left);
+    const int workH = static_cast<int>(work.bottom - work.top);
+    const int margin = px(18, s);
+    const int gap = px(10, s);
+    const int width = std::max(1, std::min(px(590, s), workW - 2 * margin));
+    const int padX = px(20, s);
+    const int padTop = px(16, s);
+    const int padBottom = px(14, s);
+    const int lineStep = px(24, s);
+    const int closeSize = px(28, s);
+    const int maxStack = std::max(px(56, s), workH - 2 * margin);
+    const int maxLines = std::clamp((maxStack - padTop - padBottom) / std::max(1, lineStep), 1, 6);
+    const auto font = makeFont(look.chinese, px(17, s), false);
+    Probe probe;
+
+    int total = 0;
+    for (ToastItem& item : toasts.items) {
+        const int textWidth = std::max(1, width - 2 * padX - closeSize);
+        item.lines = wrapLines(probe, item.text, *font, fl(textWidth), maxLines);
+        const int height = std::min(maxStack, std::max(px(72, s),
+            padTop + static_cast<int>(item.lines.size()) * lineStep + padBottom));
+        item.box = {0, total, width, total + height};
+        item.close = {width - px(38, s), total + px(8, s), width - px(10, s), total + px(36, s)};
+        total += height + gap;
+    }
+    if (!toasts.items.empty())
+        total -= gap;
+    while (total > maxStack && toasts.items.size() > 1) {
+        toasts.items.erase(toasts.items.begin());
+        total = 0;
+        for (ToastItem& item : toasts.items) {
+            const int height = item.box.bottom - item.box.top;
+            const int closeTop = item.close.top - item.box.top;
+            item.box = {0, total, width, total + height};
+            item.close = {width - px(38, s), total + closeTop, width - px(10, s), total + closeTop + px(28, s)};
+            total += height + gap;
+        }
+        total -= gap;
+    }
+    toasts.size = {width, std::max(1, total)};
+    toasts.origin = {work.right - width - margin, work.bottom - toasts.size.cy - margin};
+    toasts.hoverClose = toasts.pressedClose = -1;
+}
+
+void Cards::Impl::drawToast()
+{
+    if (toasts.items.empty() || !toasts.surface.ensure(toasts.size.cx, toasts.size.cy))
+        return;
+    const double s = toasts.screen.scale;
+    const auto font = makeFont(look.chinese, px(17, s), false);
+    const auto closeFont = makeFont(false, px(20, s), false);
+    Probe probe;
+    Canvas canvas(toasts.surface);
+    Gdiplus::Graphics& g = canvas.g;
+    for (std::size_t i = 0; i < toasts.items.size(); ++i) {
+        const ToastItem& item = toasts.items[i];
+        const std::uint32_t fill = item.kind == ToastKind::Info ? 0xfff2a000u : 0xff1976c9u;
+        fillRound(g, item.box, fl(px(6, s)), fill);
+        const int padX = px(20, s);
+        const int padTop = px(16, s);
+        const int lineStep = px(24, s);
+        const TextSize line = probe.measure(L"A", *font, kTall, kTall, false);
+        for (std::size_t row = 0; row < item.lines.size(); ++row) {
+            const float y = fl(item.box.top + padTop + static_cast<int>(row) * lineStep);
+            drawText(g, item.lines[row], *font, fl(padX), y,
+                fl(item.box.right - padX - px(48, s)), std::ceil(line.h), 0xffffffffu, false, false);
+        }
+        const RECT& close = item.close;
+        if (static_cast<int>(i) == toasts.hoverClose)
+            fillRound(g, close, fl(px(4, s)), 0x33ffffffu);
+        const TextSize cross = probe.measure(L"×", *closeFont, kTall, kTall, false);
+        const float x = fl(close.left + close.right) / 2 - cross.w / 2;
+        const float y = fl(close.top + close.bottom) / 2 - inkCentre(*closeFont, false, cross.h);
+        drawText(g, L"×", *closeFont, x, y, cross.w + 2, cross.h, 0xffffffffu, false, false);
+    }
+}
+
+void Cards::Impl::refreshToast()
+{
+    if (toasts.items.empty()) {
+        hideToasts();
+        return;
+    }
+    layoutToast();
+    drawToast();
+    if (!toasts.surface.width()) {
+        hideToasts();
+        return;
+    }
+    present(toasts.window, toasts.surface, toasts.origin, 255);
+    raise(toasts.window);
+}
+
+void Cards::Impl::scheduleToastTimer()
+{
+    if (!toasts.window)
+        return;
+    ::KillTimer(toasts.window, kToastTimer);
+    if (toasts.items.empty())
+        return;
+    const ULONGLONG now = ::GetTickCount64();
+    ULONGLONG next = toasts.items.front().expiresAt;
+    for (const ToastItem& item : toasts.items)
+        next = std::min(next, item.expiresAt);
+    const UINT delay = static_cast<UINT>(std::clamp<ULONGLONG>(next > now ? next - now : 1, 1, 60000));
+    ::SetTimer(toasts.window, kToastTimer, delay, nullptr);
+}
+
+void Cards::Impl::expireToasts()
+{
+    const ULONGLONG now = ::GetTickCount64();
+    std::erase_if(toasts.items, [now](const ToastItem& item) { return item.expiresAt <= now; });
+    if (toasts.items.empty()) {
+        hideToasts();
+        return;
+    }
+    refreshToast();
+    scheduleToastTimer();
+}
+
+void Cards::Impl::hideToasts()
+{
+    if (!toasts.window)
+        return;
+    ::KillTimer(toasts.window, kToastTimer);
+    ::ShowWindow(toasts.window, SW_HIDE);
+    toasts.surface.reset();
+    toasts.items.clear();
+    toasts.hoverClose = toasts.pressedClose = -1;
+}
+
+int Cards::Impl::hitToastClose(POINT p) const
+{
+    for (std::size_t i = 0; i < toasts.items.size(); ++i) {
+        if (::PtInRect(&toasts.items[i].close, p))
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+void Cards::Impl::setToastHover(int index)
+{
+    if (toasts.hoverClose == index)
+        return;
+    toasts.hoverClose = index;
+    if (!toasts.items.empty()) {
+        drawToast();
+        present(toasts.window, toasts.surface, toasts.origin, 255);
+    }
+}
+
+LRESULT Cards::Impl::onToast(HWND window, UINT message, WPARAM w, LPARAM l)
+{
+    switch (message) {
+    case WM_TIMER:
+        if (w == kToastTimer) {
+            expireToasts();
+            return 0;
+        }
+        break;
+    case WM_MOUSEACTIVATE:
+        return MA_NOACTIVATE;
+    case WM_NCHITTEST: {
+        POINT at = pointOf(l);
+        ::ScreenToClient(window, &at);
+        return hitToastClose(at) >= 0 ? HTCLIENT : HTTRANSPARENT;
+    }
+    case WM_MOUSEMOVE: {
+        TRACKMOUSEEVENT track {sizeof track, TME_LEAVE, window, 0};
+        ::TrackMouseEvent(&track);
+        setToastHover(hitToastClose(pointOf(l)));
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        setToastHover(-1);
+        return 0;
+    case WM_LBUTTONDOWN:
+        toasts.pressedClose = hitToastClose(pointOf(l));
+        if (toasts.pressedClose >= 0)
+            ::SetCapture(window);
+        return 0;
+    case WM_LBUTTONUP: {
+        const int was = toasts.pressedClose;
+        toasts.pressedClose = -1;
+        if (::GetCapture() == window)
+            ::ReleaseCapture();
+        const int now = hitToastClose(pointOf(l));
+        if (was >= 0 && was == now && was < static_cast<int>(toasts.items.size())) {
+            toasts.items.erase(toasts.items.begin() + was);
+            refreshToast();
+            scheduleToastTimer();
+        }
+        return 0;
+    }
+    case WM_PAINT: {
+        PAINTSTRUCT paint {};
+        if (HDC dc = ::BeginPaint(window, &paint)) {
+            blit(dc, toasts.surface);
+            ::EndPaint(window, &paint);
+        }
+        return 0;
+    }
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_DPICHANGED:
+        return 0;
+    case WM_DESTROY:
+        ::KillTimer(window, kToastTimer);
+        return 0;
+    default:
+        return ::DefWindowProcW(window, message, w, l);
+    }
+    return ::DefWindowProcW(window, message, w, l);
 }
 
 // ---- the confirm card ----
@@ -2190,6 +2477,16 @@ void Cards::hideNote()
     try {
         d->hideNote();
     } catch (...) {
+    }
+}
+
+void Cards::toast(ToastKind kind, const std::wstring& text, int ms)
+{
+    try {
+        const DpiScope dpi;
+        d->showToast(kind, text, ms);
+    } catch (...) {
+        // A notification that cannot be drawn must not affect the action.
     }
 }
 
