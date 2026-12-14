@@ -1291,6 +1291,7 @@ Settings activeSettings(Settings settings)
     if (settings.barOnly) {
         settings.buttons.clear();
         settings.rules = barButtons(settings.rules);
+        settings.quickPanel = false;
     }
     return settings;
 }
@@ -1703,6 +1704,24 @@ std::vector<Rule> defaultBarRules()
     return rules;
 }
 
+std::vector<Rule> defaultQuickPanelRules()
+{
+    std::vector<Rule> rules;
+    for (const Builtin b : {Builtin::Translate, Builtin::Search, Builtin::Copy, Builtin::Paste,
+             Builtin::WebSearch, Builtin::FindInWinShun, Builtin::QrCode, Builtin::Undo})
+        rules.push_back(plainRule(barTrigger(static_cast<int>(rules.size()) + 1), builtinAction(b)));
+    return rules;
+}
+
+std::vector<Rule> quickPanelButtons(std::string_view json)
+{
+    if (json.empty())
+        return defaultQuickPanelRules();
+    const auto parsed = parseRules(json);
+    // Invalid/empty custom configuration must not consume a long right click.
+    return parsed ? barButtons(*parsed) : std::vector<Rule> {};
+}
+
 std::vector<Rule> defaultRules()
 {
     std::vector<Rule> rules;
@@ -2104,12 +2123,15 @@ SessionResult GestureSession::onButtonDown(MouseButton btn, int x, int y, int st
         m_startDistance = std::max(startDistance, 1);
         m_wheelDelta = 0;
         m_chordsSet = chordSet(settings.rules, btn, context);
+        m_quickPanelCandidate = settings.quickPanel && btn == MouseButton::Right && context.modifiers == 0;
         m_recognizer.reset(x, y, stroke);
         res.startHoldTimer = true;
         res.swallow = true;
         return res;
     }
 
+    if (btn != m_activeButton)
+        m_quickPanelCandidate = false;
     if ((m_state == State::Pressed || m_state == State::Held || m_state == State::Gesturing || m_state == State::Rocked)
         && btn != MouseButton::Any && btn != m_activeButton && m_chordButton == MouseButton::Any) {
         const bool tooLong = m_state == State::Gesturing && m_recognizer.tooLong();
@@ -2163,8 +2185,17 @@ SessionResult GestureSession::onButtonUp(MouseButton btn, int x, int y)
         const MouseButton chord = std::exchange(m_chordButton, MouseButton::Any);
         const std::string chordStroke = std::exchange(m_chordStroke, {});
         switch (std::exchange(m_state, State::Idle)) {
+        case State::Held: {
+            const int dx = x - m_downX;
+            const int dy = y - m_downY;
+            res.event = m_quickPanelCandidate && dx * dx + dy * dy < m_startDistance * m_startDistance
+                ? SessionResult::Event::QuickPanel : SessionResult::Event::Click;
+            m_quickPanelCandidate = false;
+            res.button = released;
+            res.swallow = true;
+            break;
+        }
         case State::Pressed:
-        case State::Held:
             res.event = SessionResult::Event::Click;
             res.button = released;
             res.swallow = true;
@@ -2207,6 +2238,7 @@ SessionResult GestureSession::onMove(int x, int y)
         const int dy = y - m_downY;
         if (dx * dx + dy * dy < m_startDistance * m_startDistance)
             return res;
+        m_quickPanelCandidate = false;
         if (m_state == State::Held) {
             // Held still, then moved: an ordinary drag. This move is held
             // back, so the press goes through where it was.
@@ -2236,6 +2268,8 @@ SessionResult GestureSession::onMove(int x, int y)
 SessionResult GestureSession::onWheel(int delta, bool hasWheelRules, const Settings& settings, const Context& context)
 {
     SessionResult res;
+    if (delta != 0)
+        m_quickPanelCandidate = false;
     if (m_state != State::Pressed && m_state != State::Held && m_state != State::Gesturing && m_state != State::Wheeling
         && m_state != State::Rocked)
         return res;
@@ -2281,7 +2315,7 @@ SessionResult GestureSession::onHoldTimer()
     // A chord set for this button: holding still is how one waits to press
     // the second (GitHub #436: past the hold time a side button went
     // through, and the browser went back).
-    if (m_chordsSet) {
+    if (m_chordsSet || m_quickPanelCandidate) {
         m_state = State::Held;
         return res;
     }
@@ -2313,6 +2347,7 @@ void GestureSession::reset()
     m_swallowedButtons = 0;
     m_wheelDelta = 0;
     m_chordsSet = false;
+    m_quickPanelCandidate = false;
 }
 
 } // namespace gestures

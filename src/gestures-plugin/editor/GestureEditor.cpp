@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QWindow>
 
 #include <windows.h>
@@ -274,6 +275,32 @@ void GestureEditor::setBar(bool on)
     emit saveRequested({{u"bar"_s, on}});
 }
 
+void GestureEditor::setQuickPanel(bool on)
+{
+    if (m_quickPanel == on)
+        return;
+    m_quickPanel = on;
+    remember(m_pendingQuickPanel, onOff(on));
+    emit quickPanelChanged();
+    emit saveRequested({{u"quickPanel"_s, on}});
+}
+
+void GestureEditor::setQuickPanelRules(const QString& text)
+{
+    if (m_quickPanelRules == text)
+        return;
+    m_quickPanelRules = text;
+    remember(m_pendingQuickPanelRules, text);
+    emit quickPanelRulesChanged();
+    emit saveRequested({{u"quickPanelRules"_s, text}});
+}
+
+QString GestureEditor::quickPanelExample() const
+{
+    const auto json = gestures::rulesJson(gestures::defaultQuickPanelRules());
+    return QString::fromUtf8(QJsonDocument::fromJson(QByteArray::fromStdString(json)).toJson(QJsonDocument::Indented));
+}
+
 void GestureEditor::setBarOnly(bool on)
 {
     if (m_barOnly == on)
@@ -448,6 +475,19 @@ void GestureEditor::applyState(const QJsonObject& state, bool first)
     flag("fullScreen", m_fullScreen, m_pendingFullScreen, m_heardFullScreen, &GestureEditor::fullScreenChanged);
     flag("bar", m_bar, m_pendingBar, m_heardBar, &GestureEditor::barChanged);
     flag("barOnly", m_barOnly, m_pendingBarOnly, m_heardBarOnly, &GestureEditor::barOnlyChanged);
+    flag("quickPanel", m_quickPanel, m_pendingQuickPanel, m_heardQuickPanel, &GestureEditor::quickPanelChanged);
+    if (state.value(u"quickPanelRules"_s).isString()) {
+        const QString incoming = state.value(u"quickPanelRules"_s).toString();
+        if (first) {
+            m_pendingQuickPanelRules.clear();
+            m_heardQuickPanelRules = incoming;
+        }
+        if ((first || accept(m_pendingQuickPanelRules, m_heardQuickPanelRules, incoming, m_quickPanelRules))
+            && incoming != m_quickPanelRules) {
+            m_quickPanelRules = incoming;
+            emit quickPanelRulesChanged();
+        }
+    }
     flag("paused", m_paused, m_pendingPaused, m_heardPaused, &GestureEditor::pausedChanged);
     flag("cornersInExcluded", m_cornersInExcluded, m_pendingCornersInExcluded, m_heardCornersInExcluded,
         &GestureEditor::cornersInExcludedChanged);

@@ -85,7 +85,7 @@ public:
     // there is no room below. It never takes the focus, so the selection
     // stays. A click: it closes, then chosen(which button). A press anywhere
     // else (pressedAt), any key, or closeBar() takes it away.
-    void bar(POINT from, POINT to, std::vector<BarButton> buttons, std::function<void(int)> chosen);
+    void bar(POINT from, POINT to, std::vector<BarButton> buttons, std::function<void(int)> chosen, bool grid = false);
     bool barShown() const;
     void closeBar();
     // Told whenever the bar goes away, however it did.

@@ -188,6 +188,7 @@ private:
     void textAction(Builtin builtin, const Target& target);
     void showQrCode(const Target& target);
     void offerBar(); // the bar of buttons by words just selected (m_span)
+    void offerQuickPanel(POINT at, HWND under, HWND root, std::wstring program);
     void screenOff(); // 关闭屏幕: the display off, or black where that would sleep the PC
     void askFirst(Builtin builtin, const Target& target);
     void triggered(std::string_view on, POINT at);

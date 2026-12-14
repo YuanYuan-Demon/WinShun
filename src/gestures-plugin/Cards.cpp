@@ -961,6 +961,7 @@ struct Cards::Impl {
         SIZE size {};
         std::vector<BarButton> buttons;
         std::vector<RECT> boxes; // each button's, in the window
+        bool grid = false;
         int hover = -1;
         int pressed = -1;
         std::function<void(int)> chosen;
@@ -1000,7 +1001,7 @@ struct Cards::Impl {
     void keepDots();
     LRESULT onBubble(HWND window, UINT message, WPARAM w, LPARAM l);
 
-    void openBar(POINT from, POINT to, std::vector<BarButton> buttons, std::function<void(int)> chosen);
+    void openBar(POINT from, POINT to, std::vector<BarButton> buttons, std::function<void(int)> chosen, bool grid);
     void drawBar();
     void closeBar();
     int hitBar(POINT p) const;
@@ -1931,7 +1932,7 @@ LRESULT Cards::Impl::onBubble(HWND window, UINT message, WPARAM w, LPARAM l)
 // guessed at. Under the end of the drag, the pointer's own line left clear;
 // over it when the drag went upwards (the words are below then) or the work
 // area ends.
-void Cards::Impl::openBar(POINT from, POINT to, std::vector<BarButton> buttons, std::function<void(int)> chosen)
+void Cards::Impl::openBar(POINT from, POINT to, std::vector<BarButton> buttons, std::function<void(int)> chosen, bool grid)
 {
     if (!created || buttons.empty())
         return;
@@ -1945,14 +1946,32 @@ void Cards::Impl::openBar(POINT from, POINT to, std::vector<BarButton> buttons, 
     bar.boxes.clear();
     const int pad = px(4, s);
     const int height = px(32, s);
-    int x = pad;
-    for (const BarButton& button : bar.buttons) {
-        const int w = px(8, s) + px(16, s) + px(6, s) + probe.width(button.title, *font) + px(10, s);
-        bar.boxes.push_back({x, pad, x + w, pad + height});
-        x += w + px(2, s);
-    }
-    bar.size = {x - px(2, s) + pad, height + 2 * pad};
+    bar.grid = grid;
     const RECT& work = bar.screen.work;
+    if (grid) {
+        const int count = static_cast<int>(bar.buttons.size());
+        const int gap = px(4, s);
+        const int availableWidth = static_cast<int>(work.right - work.left);
+        const int availableHeight = static_cast<int>(work.bottom - work.top);
+        const int columns = std::max(1, std::min({3, count, availableWidth / std::max(1, px(100, s))}));
+        const int rows = (count + columns - 1) / columns;
+        const int w = std::max(1, std::min(px(108, s), (availableWidth - 2 * pad - (columns - 1) * gap) / columns));
+        const int h = std::max(1, std::min(px(68, s), (availableHeight - 2 * pad - (rows - 1) * gap) / rows));
+        for (int i = 0; i < count; ++i) {
+            const int x = pad + (i % columns) * (w + gap);
+            const int y = pad + (i / columns) * (h + gap);
+            bar.boxes.push_back({x, y, x + w, y + h});
+        }
+        bar.size = {2 * pad + columns * w + (columns - 1) * gap, 2 * pad + rows * h + (rows - 1) * gap};
+    } else {
+        int x = pad;
+        for (const BarButton& button : bar.buttons) {
+            const int w = px(8, s) + px(16, s) + px(6, s) + probe.width(button.title, *font) + px(10, s);
+            bar.boxes.push_back({x, pad, x + w, pad + height});
+            x += w + px(2, s);
+        }
+        bar.size = {x - px(2, s) + pad, height + 2 * pad};
+    }
     const int below = to.y + px(16, s);
     const int above = to.y - px(20, s) - bar.size.cy;
     const bool upwards = to.y < from.y - px(8, s);
@@ -1961,7 +1980,8 @@ void Cards::Impl::openBar(POINT from, POINT to, std::vector<BarButton> buttons, 
         y = below;
     bar.origin.x = std::clamp(static_cast<int>(to.x - bar.size.cx / 2), static_cast<int>(work.left),
         std::max(static_cast<int>(work.left), static_cast<int>(work.right - bar.size.cx)));
-    bar.origin.y = y;
+    bar.origin.y = grid ? std::clamp(y, static_cast<int>(work.top),
+        std::max(static_cast<int>(work.top), static_cast<int>(work.bottom - bar.size.cy))) : y;
     bar.hover = bar.pressed = -1;
     bar.chosen = std::move(chosen);
     bar.nativeBorder = styleFrame(bar.window, look);
@@ -1995,11 +2015,19 @@ void Cards::Impl::drawBar()
         const RECT& box = bar.boxes[i];
         if (static_cast<int>(i) == bar.hover)
             fillRound(g, box, fl(look.rounded ? look.controlRadius * s : 0), look.controlHover);
-        const float centre = fl(box.top + box.bottom) / 2;
-        icons.draw(g, iconOf(bar.buttons[i].icon), px(16, s), fl(box.left + px(16, s)), centre, look.text);
         const TextSize size = probe.measure(bar.buttons[i].title, *font, kTall, kTall, false);
-        drawText(g, bar.buttons[i].title, *font, fl(box.left + px(30, s)), std::round(centre - inkCentre(*font, zh, size.h)),
-            size.w + 2, size.h, look.text, false, false);
+        if (bar.grid) {
+            const float centre = fl(box.left + box.right) / 2;
+            icons.draw(g, iconOf(bar.buttons[i].icon), px(26, s), centre, fl(box.top + px(24, s)), look.text);
+            const float width = std::max(1.f, std::min(size.w + 2, fl(box.right - box.left - px(12, s))));
+            drawText(g, bar.buttons[i].title, *font, centre - width / 2,
+                fl(box.top + px(42, s)), width, size.h, look.text, false, true);
+        } else {
+            const float centre = fl(box.top + box.bottom) / 2;
+            icons.draw(g, iconOf(bar.buttons[i].icon), px(16, s), fl(box.left + px(16, s)), centre, look.text);
+            drawText(g, bar.buttons[i].title, *font, fl(box.left + px(30, s)), std::round(centre - inkCentre(*font, zh, size.h)),
+                size.w + 2, size.h, look.text, false, false);
+        }
     }
     if (!bar.nativeBorder)
         drawWindowEdge(g, bar.size.cx, bar.size.cy, s, look.edge);
@@ -2233,11 +2261,11 @@ void Cards::closeBubble()
     }
 }
 
-void Cards::bar(POINT from, POINT to, std::vector<BarButton> buttons, std::function<void(int)> chosen)
+void Cards::bar(POINT from, POINT to, std::vector<BarButton> buttons, std::function<void(int)> chosen, bool grid)
 {
     try {
         const DpiScope dpi;
-        d->openBar(from, to, std::move(buttons), std::move(chosen));
+        d->openBar(from, to, std::move(buttons), std::move(chosen), grid);
     } catch (...) {
         try {
             d->closeBar();
