@@ -1,0 +1,134 @@
+name: QuickPanel CI
+
+on:
+  pull_request:
+    branches: [main, personal]
+    paths:
+      - '.github/workflows/quickpanel-ci.yml'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'cmake/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'resources/**'
+      - 'third_party/**'
+      - 'scripts/devshell.ps1'
+  push:
+    branches: [main, personal]
+    paths:
+      - '.github/workflows/quickpanel-ci.yml'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'cmake/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'resources/**'
+      - 'third_party/**'
+      - 'scripts/devshell.ps1'
+  workflow_dispatch:
+    inputs:
+      interactive_tests:
+        description: 'Run tests that inject real mouse input (requires an interactive desktop)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quickpanel-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      SCCACHE_GHA_ENABLED: 'true'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Qt
+        id: qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.0'
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
+
+      - name: Cache downloaded CMake dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/quickpanel-ci/_deps
+          key: quickpanel-deps-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'src/**/CMakeLists.txt', 'resources/downloads/**') }}
+
+      - name: Set up compiler cache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Configure and build only gestures targets
+        env:
+          QTDIR: ${{ steps.qt.outputs.qt-root-dir }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . ./scripts/devshell.ps1
+          cmake --preset release -B build/quickpanel-ci -DWINSHUN_BUILD_TESTS=ON "-DCMAKE_C_COMPILER_LAUNCHER=sccache" "-DCMAKE_CXX_COMPILER_LAUNCHER=sccache"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          cmake --build build/quickpanel-ci --parallel --target WinShunGestures WinShunGesturesEditor tst_gestures tst_gesturepad tst_gestureclick
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run gestures and editor tests
+        run: |
+          ctest --test-dir build/quickpanel-ci --output-on-failure --no-tests=error -R '^(tst_gestures|tst_gesturepad)$'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run interactive mouse hook tests (optional)
+        if: github.event_name == 'workflow_dispatch' && inputs.interactive_tests
+        run: |
+          ctest --test-dir build/quickpanel-ci --output-on-failure --no-tests=error -R '^tst_gestureclick$'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package test plugin
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $build = Join-Path $PWD 'build/quickpanel-ci'
+          $stage = Join-Path $build 'quickpanel-package'
+          $output = Join-Path $build 'artifacts'
+          New-Item -ItemType Directory -Path $stage, $output -Force | Out-Null
+          Copy-Item -Path 'src/gestures-plugin/package/*' -Destination $stage -Recurse
+          foreach ($name in @('WinShunGestures.exe', 'WinShunGesturesEditor.dll')) {
+              $files = @(Get-ChildItem -LiteralPath $build -Filter $name -File -Recurse)
+              if ($files.Count -ne 1) { throw "Expected exactly one $name, found $($files.Count)" }
+              Copy-Item -LiteralPath $files[0].FullName -Destination $stage
+          }
+          $licenses = Join-Path $stage 'licenses'
+          New-Item -ItemType Directory -Path $licenses -Force | Out-Null
+          Copy-Item -LiteralPath 'third_party/phosphor/LICENSE' -Destination (Join-Path $licenses 'phosphor.txt')
+          $zip = Join-Path $output 'winshun.gestures-quickpanel.zip'
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
+          Move-Item -LiteralPath $zip -Destination (Join-Path $output 'winshun.gestures-quickpanel.wsplugin')
+
+      - name: Upload test plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: quickpanel-windows-x64-${{ github.run_id }}
+          path: build/quickpanel-ci/artifacts/*.wsplugin
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload CTest logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quickpanel-test-logs-${{ github.run_id }}
+          path: build/quickpanel-ci/Testing/Temporary/*.log
+          if-no-files-found: ignore
+          retention-days: 14
