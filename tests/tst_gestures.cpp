@@ -11,7 +11,6 @@
 #include "Brightness.h"
 #include "EditorWire.h"
 #include "Gesture.h"
-#include "ToastProtocol.h"
 
 #include <QImage>
 #include <QTest>
@@ -21,6 +20,8 @@
 #include <random>
 
 #include <windows.h>
+
+#include "ToastProtocol.h"
 
 using namespace gestures;
 

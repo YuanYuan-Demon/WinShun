@@ -1310,10 +1310,10 @@ LRESULT Engine::onWindowMessage(HWND window, UINT message, WPARAM wParam, LPARAM
         m_bubbleShown = m_cards.bubbleShown();
         return 0;
     case WM_COPYDATA: {
-        const auto message = toastMessageFromCopyData(reinterpret_cast<const COPYDATASTRUCT*>(lParam));
-        if (!message)
+        const auto toastMessage = toastMessageFromCopyData(reinterpret_cast<const COPYDATASTRUCT*>(lParam));
+        if (!toastMessage)
             return FALSE;
-        m_cards.toast(message->kind, message->text, static_cast<int>(message->durationMs));
+        m_cards.toast(toastMessage->kind, toastMessage->text, static_cast<int>(toastMessage->durationMs));
         return TRUE;
     }
     case kRun: {
