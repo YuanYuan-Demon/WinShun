@@ -62,7 +62,13 @@ jobs:
           host: windows
           target: desktop
           arch: win64_msvc2022_64
+          # PyPI aqtinstall 3.3.0 cannot read the Windows Qt >= 6.11
+          # per-architecture repository layout. Pin upstream with PR #1000.
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@076e1659807d0b362a3ed684d54c2e9c775eb9c7'
+          # Qt 6.12 Qml requires the separately packaged TaskTree module.
+          modules: 'qttasktree'
           cache: true
+          cache-key-prefix: qt-6.12-fixed-aqt
 
       - name: Cache downloaded CMake dependencies
         uses: actions/cache@v4
