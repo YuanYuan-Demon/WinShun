@@ -110,6 +110,8 @@ gestures::Settings settingsFrom(const Json& s)
         out.brightnessStep = gestures::clampBrightnessStep(static_cast<int>(s["brightnessStep"].toInt()));
     out.barOnly = s["barOnly"].toBool();
     out.bar = out.barOnly || s["bar"].toBool();
+    out.quickPanelRules = gestures::quickPanelButtons(s["quickPanelRules"].toString());
+    out.quickPanel = s["quickPanel"].toBool() && !out.quickPanelRules.empty();
     return out;
 }
 
@@ -339,6 +341,8 @@ private:
         state.set("brightnessStep", g.brightnessStep);
         state.set("bar", g.bar);
         state.set("barOnly", g.barOnly);
+        state.set("quickPanel", s["quickPanel"].toBool());
+        state.set("quickPanelRules", s["quickPanelRules"].toString());
         state.set("paused", m_engine && m_engine->paused());
         state.set("appearance", appearance());
         {

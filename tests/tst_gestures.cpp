@@ -1497,6 +1497,71 @@ private slots:
         }
     }
 
+    void quickPanelHoldAndRelease()
+    {
+        Settings settings;
+        settings.quickPanel = true;
+        settings.rules = defaultRules();
+        const Context ctx;
+        using Event = SessionResult::Event;
+        GestureSession s;
+        const auto down = [&] (MouseButton button = MouseButton::Right) {
+            return s.onButtonDown(button, 100, 100, 6, 24, true, settings, ctx);
+        };
+
+        QVERIFY(down().swallow);
+        QCOMPARE(s.onButtonUp(MouseButton::Right, 100, 100).event, Event::Click);
+
+        QVERIFY(down().startHoldTimer);
+        QCOMPARE(s.onHoldTimer().event, Event::None);
+        QCOMPARE(s.state(), GestureSession::State::Held);
+        const auto released = s.onButtonUp(MouseButton::Right, 102, 101);
+        QVERIFY(released.swallow);
+        QCOMPARE(released.event, Event::QuickPanel);
+        QCOMPARE(s.state(), GestureSession::State::Idle);
+
+        QVERIFY(down().swallow);
+        QCOMPARE(s.onMove(130, 100).event, Event::Move);
+        QCOMPARE(s.onButtonUp(MouseButton::Right, 140, 100).event, Event::End);
+
+        QVERIFY(down().swallow);
+        s.onHoldTimer();
+        QCOMPARE(s.onMove(130, 100).event, Event::PressThrough);
+        QVERIFY(!s.onButtonUp(MouseButton::Right, 140, 100).swallow);
+
+        QVERIFY(down().swallow);
+        s.onHoldTimer();
+        QVERIFY(s.onWheel(120, true, settings, ctx).swallow);
+        QVERIFY(s.onButtonUp(MouseButton::Right, 100, 100).event != Event::QuickPanel);
+
+        QVERIFY(down().swallow);
+        s.onHoldTimer();
+        s.onAbort();
+        QVERIFY(s.onButtonUp(MouseButton::Right, 100, 100).event != Event::QuickPanel);
+
+        settings.quickPanel = false;
+        QVERIFY(down().swallow);
+        QCOMPARE(s.onHoldTimer().event, Event::PressThrough);
+        QVERIFY(!s.onButtonUp(MouseButton::Right, 100, 100).swallow);
+    }
+
+    void quickPanelIndependentRules()
+    {
+        const auto defaults = quickPanelButtons("");
+        QCOMPARE(defaults.size(), std::size_t(8));
+        QCOMPARE(defaults.front().action.builtin, Builtin::Translate);
+        QVERIFY(quickPanelButtons("not json").empty());
+        QVERIFY(quickPanelButtons(R"({"rules":[{"on":"L","do":"back"}]})").empty());
+        const auto custom = quickPanelButtons(R"({"rules":[{"on":"bar:3","run":"python script.py"},{"on":"bar:1","do":"translate"}]})");
+        QCOMPARE(custom.size(), std::size_t(2));
+        QCOMPARE(custom.front().action.builtin, Builtin::Translate);
+        QCOMPARE(custom.back().action.kind, Action::Kind::Run);
+        Settings settings;
+        settings.quickPanel = true;
+        settings.barOnly = true;
+        QVERIFY(!activeSettings(settings).quickPanel);
+    }
+
     void sessionStateMachineIssue436()
     {
         Settings settings;

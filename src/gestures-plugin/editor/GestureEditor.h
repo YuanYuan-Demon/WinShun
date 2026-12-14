@@ -33,6 +33,9 @@ class GestureEditor : public QObject {
     Q_PROPERTY(bool fullScreen READ fullScreen WRITE setFullScreen NOTIFY fullScreenChanged)
     Q_PROPERTY(bool bar READ bar WRITE setBar NOTIFY barChanged) // the toolbar by words selected
     Q_PROPERTY(bool barOnly READ barOnly WRITE setBarOnly NOTIFY barOnlyChanged)
+    Q_PROPERTY(bool quickPanel READ quickPanel WRITE setQuickPanel NOTIFY quickPanelChanged)
+    Q_PROPERTY(QString quickPanelRules READ quickPanelRules WRITE setQuickPanelRules NOTIFY quickPanelRulesChanged)
+    Q_PROPERTY(QString quickPanelExample READ quickPanelExample CONSTANT)
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
     Q_PROPERTY(int brightnessStep READ brightnessStep WRITE setBrightnessStep NOTIFY brightnessStepChanged)
     // The corners and edges work in the programs left alone too (GitHub #651).
@@ -62,6 +65,11 @@ public:
     bool bar() const { return m_bar; }
     bool barOnly() const { return m_barOnly; }
     void setBarOnly(bool on);
+    bool quickPanel() const { return m_quickPanel; }
+    void setQuickPanel(bool on);
+    QString quickPanelRules() const { return m_quickPanelRules; }
+    void setQuickPanelRules(const QString& text);
+    QString quickPanelExample() const;
     void setBar(bool on); // turned on with no buttons yet, it gets the usual four
     // A new button at the end, its row: kept once it is given an action (discardProvisional
     // otherwise). -1 when the bar is full.
@@ -143,6 +151,8 @@ signals:
     void fullScreenChanged();
     void barChanged();
     void barOnlyChanged();
+    void quickPanelChanged();
+    void quickPanelRulesChanged();
     void pausedChanged();
     void brightnessStepChanged();
     void cornersInExcludedChanged();
@@ -180,6 +190,12 @@ private:
     bool m_barOnly = false;
     QStringList m_pendingBarOnly;
     QString m_heardBarOnly;
+    bool m_quickPanel = false;
+    QString m_quickPanelRules;
+    QStringList m_pendingQuickPanel;
+    QString m_heardQuickPanel;
+    QStringList m_pendingQuickPanelRules;
+    QString m_heardQuickPanelRules;
     bool m_paused = false;
     int m_brightnessStep = 5;
     bool m_cornersInExcluded = false;

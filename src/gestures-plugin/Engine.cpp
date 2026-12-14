@@ -21,7 +21,7 @@ constexpr ULONG_PTR kWinShunOwnInput = 0x57534B52; // "WSKR": matches src/core/O
 constexpr WORD kMaskKey = 0xE8; // unassigned VK: breaks bare Alt/Win/Shift release without side effects (#175)
 constexpr ULONG_PTR kTouchMask = 0xFFFFFF00; // mouse messages made from touch or a pen
 constexpr ULONG_PTR kTouchSignature = 0xFF515700;
-constexpr UINT kHoldMs = 350; // held still this long: the press goes through
+constexpr UINT kHoldMs = 350; // held still: pass through, wait for a chord, or qualify for QuickPanel
 constexpr int kStartDistance = 6; // logical pixels moved: a gesture
 constexpr int kStroke = 24; // logical pixels along a direction: it counts
 constexpr UINT kSelectionWaitMs = 250; // let go before the selection is known: waited for this long at most
@@ -235,6 +235,7 @@ BarButton barButton(const Rule& rule, bool chinese)
         case Builtin::SelectAll: set(BarIcon::SelectAll); break;
         case Builtin::WebSearch: set(BarIcon::Search, L"搜索", L"Search"); break;
         case Builtin::FindInWinShun: set(BarIcon::Find, L"找文件", L"Find"); break;
+        case Builtin::Search: set(BarIcon::Search); break;
         case Builtin::Translate: set(BarIcon::Translate); break;
         case Builtin::QrCode: set(BarIcon::QrCode, L"二维码", L"QR code"); break;
         default: break;
@@ -774,6 +775,15 @@ void Engine::applySessionResult(const SessionResult& res, POINT at)
     case SessionResult::Event::PressThrough:
         ::PostMessageW(m_window, kPressThrough, static_cast<WPARAM>(res.button), 0);
         break;
+    case SessionResult::Event::QuickPanel:
+        if (heldModifiers() != 0 || winDown()) {
+            ::PostMessageW(m_window, kClick, static_cast<WPARAM>(res.button), 0);
+        } else {
+            post([this, at, under = m_under, root = m_pressedRoot, program = m_program] {
+                offerQuickPanel(at, under, root, program);
+            });
+        }
+        break;
     case SessionResult::Event::Wheel:
         for (int i = 0; i < res.wheelNotches; ++i) {
             auto* payload = new WheelPayload {at, m_pressedRoot, res.button};
@@ -857,6 +867,8 @@ bool Engine::onMouse(WPARAM message, const MSLLHOOKSTRUCT& info)
         return res.swallow;
     }
 
+    if (message == WM_MOUSEHWHEEL)
+        m_session.cancelQuickPanel();
     if (message == WM_MOUSEWHEEL) {
         const std::shared_ptr<const Shared> s = shared();
         const int delta = static_cast<short>(HIWORD(info.mouseData));
@@ -946,6 +958,48 @@ void Engine::offerBar()
     m_barShown = m_cards.barShown();
     if (m_barShown)
         ::SetTimer(m_window, kBarWatchTimer, kBarWatchMs, nullptr);
+}
+
+// The grid shares the bar's non-activating window, leaving the original
+// foreground/selection intact. Resolve its action only after a left click.
+void Engine::offerQuickPanel(POINT at, HWND under, HWND root, std::wstring program)
+{
+    const auto s = shared();
+    if (!s->settings.quickPanel || s->settings.quickPanelRules.empty() || m_paused || m_recording
+        || m_drawing || m_cards.confirming() || !::IsWindow(root) || aboveInFront()) {
+        // No usable panel: return the held right click when it is safe.
+        if (!aboveInFront())
+            replayButton(MouseButton::Right, true);
+        return;
+    }
+    std::vector<Rule> rules = s->settings.quickPanelRules;
+    std::vector<BarButton> buttons;
+    buttons.reserve(rules.size());
+    for (const Rule& rule : rules)
+        buttons.push_back(barButton(rule, s->look.chinese));
+    Target target;
+    target.under = under;
+    target.root = root;
+    target.at = at;
+    target.context.program = std::move(program);
+    target.context.button = MouseButton::Right;
+    const HWND foreground = ::GetAncestor(::GetForegroundWindow(), GA_ROOT);
+    m_cards.closeBubble();
+    m_bubbleShown = m_cards.bubbleShown();
+    ::KillTimer(m_window, kBarOfferTimer);
+    m_cards.bar(at, at, std::move(buttons), [this, rules = std::move(rules), target, foreground](int chosen) {
+        if (m_paused || m_recording || !shared()->settings.quickPanel || !::IsWindow(target.root)
+            || ::GetAncestor(::GetForegroundWindow(), GA_ROOT) != foreground)
+            return;
+        if (chosen >= 0 && chosen < static_cast<int>(rules.size()))
+            perform(rules[static_cast<std::size_t>(chosen)], target);
+    }, true);
+    m_barRoot = foreground;
+    m_barShown = m_cards.barShown();
+    if (m_barShown)
+        ::SetTimer(m_window, kBarWatchTimer, kBarWatchMs, nullptr);
+    else
+        replayButton(MouseButton::Right, true);
 }
 
 // The pointer moved with no button held for a gesture: into a corner, along

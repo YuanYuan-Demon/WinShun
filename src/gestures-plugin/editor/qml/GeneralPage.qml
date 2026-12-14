@@ -58,6 +58,42 @@ Column {
             }
         }
         SettingRow {
+            title: qsTr("长按右键打开快捷面板")
+            description: qsTr("右键保持不动 350 毫秒后松开，显示动作网格；短按仍是右键菜单，移动仍是手势或拖拽。需要启用右键手势，且不能处于仅划词工具条模式。")
+
+            ToggleSwitch {
+                objectName: "quickPanelSwitch"
+                dpr: page.dpr
+                checked: page.editor.quickPanel
+                onToggled: (on) => page.editor.quickPanel = on
+            }
+        }
+        SettingRow {
+            shown: page.editor.quickPanel
+            title: qsTr("快捷面板动作")
+            description: qsTr("独立 JSON 配置，bar:1 至 bar:8 按顺序排列；留空使用默认动作。支持 do、keys、open、type、run 和 name。无有效动作时不拦截长按右键。")
+
+            body: Column {
+                width: parent.width
+                spacing: 8
+                SettingTextArea {
+                    width: parent.width
+                    dpr: page.dpr
+                    value: page.editor.quickPanelRules
+                    label: qsTr("快捷面板动作")
+                    placeholder: qsTr("留空使用默认动作")
+                    minLines: 4
+                    maxLines: 10
+                    onCommitted: (text) => page.editor.quickPanelRules = text
+                }
+                FlatButton {
+                    dpr: page.dpr
+                    text: qsTr("填入默认动作示例")
+                    onClicked: page.editor.quickPanelRules = page.editor.quickPanelExample
+                }
+            }
+        }
+        SettingRow {
             title: qsTr("画出轨迹和将要做的事")
             description: qsTr("画的时候显示轨迹和它要做什么；也管“已复制”这类小提示")
 

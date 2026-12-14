@@ -485,6 +485,9 @@ std::vector<Rule> defaultRules();
 std::vector<Rule> barButtons(const std::vector<Rule>& rules);
 // What the bar holds when it is first turned on: 复制, 网页搜索, 翻译, 二维码.
 std::vector<Rule> defaultBarRules();
+// A separate set of bar:N slots for the right-button QuickPanel.
+std::vector<Rule> defaultQuickPanelRules();
+std::vector<Rule> quickPanelButtons(std::string_view json);
 
 // How long the pointer stays in a corner before its rule is done, ms: the
 // default (GitHub #651: too soon for some hands, who meant 还原 and got 关闭
@@ -511,6 +514,8 @@ struct Settings {
     int brightnessStep = 5; // percent per BrightnessUp / BrightnessDown action (1..25)
     bool bar = false; // the bar of buttons by words just selected (划词工具条)
     bool barOnly = false;
+    bool quickPanel = false; // opt-in: hold the right button still, then release
+    std::vector<Rule> quickPanelRules;
 };
 
 // Only the engine and the launcher's status list see this copy. Keep every
@@ -520,7 +525,7 @@ Settings activeSettings(Settings settings);
 // ---- mouse button & chord state machine (hook thread) ----
 
 struct SessionResult {
-    enum class Event { None, Move, End, Cancel, Click, PressThrough, Wheel };
+    enum class Event { None, Move, End, Cancel, Click, PressThrough, Wheel, QuickPanel };
     bool swallow = false; // hook should return 1
     bool startHoldTimer = false;
     bool stopHoldTimer = false;
@@ -561,6 +566,7 @@ public:
     SessionResult onMove(int x, int y);
     SessionResult onWheel(int delta, bool hasWheelRules, const Settings& settings, const Context& context);
     SessionResult onHoldTimer();
+    void cancelQuickPanel() { m_quickPanelCandidate = false; }
     SessionResult onAbort();
     void reset();
 
@@ -575,6 +581,7 @@ private:
     int m_startDistance = 6;
     int m_wheelDelta = 0;
     bool m_chordsSet = false; // a chord is set for the button pressed, there: held still, it waits (State::Held)
+    bool m_quickPanelCandidate = false;
     Recognizer m_recognizer;
 };
 
