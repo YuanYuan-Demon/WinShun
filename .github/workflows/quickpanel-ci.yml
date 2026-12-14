@@ -14,7 +14,7 @@ on:
       - 'third_party/**'
       - 'scripts/devshell.ps1'
   push:
-    branches: [main, personal]
+    branches: ['**']
     paths:
       - '.github/workflows/quickpanel-ci.yml'
       - 'CMakeLists.txt'
