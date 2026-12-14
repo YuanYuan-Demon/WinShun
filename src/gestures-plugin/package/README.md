@@ -6,8 +6,9 @@
 
 - **快捷面板（QuickPanel，默认关闭）**：手势设置 → 常规 → 长按右键打开快捷面板。启用右键手势后，按住右键不移动约 350ms，松开时弹出三列图标网格，再左键点击动作执行。普通短按右键、画手势、长按后移动拖拽、组合手势和滚轮动作保留。Esc、其他键、滚轮或点击面板外关闭。与划词工具条共用非激活窗口，选中文字后可直接点击翻译（沿用已配置的翻译插件服务）。遵循暂停、程序排除、全屏和仅划词工具条设置。
 - **自定义动作**：常规页的快捷面板动作使用独立 JSON，支持最多八个 `bar:1` 至 `bar:8` 槽位，按数字排列。清空恢复默认；可点击“填入默认动作示例”编辑。动作复用现有规则格式，例如 `{"version":2,"rules":[{"on":"bar:1","do":"translate"},{"on":"bar:2","name":"日志工具","run":"python D:/tools/logs.py"},{"on":"bar:3","keys":"Ctrl+Shift+T"}]}`。支持打开文件、网址、运行命令（Python/PowerShell）、内置动作、按键和输入文字。无有效槽位时不启用长按拦截。
-- **Quicker 风格通知**：动作脚本可以通过 \`package/tools/winshun_toast.py\` 调用 \`show_toast(text, kind="result")\` 显示蓝色结果条，\`kind="info"\` 显示橙色状态/错误条。通知固定在鼠标所在显示器右下角，最多堆叠 4 条，默认 5 秒自动消失，点击右上角 × 可关闭；不抢焦点。Python helper 只用标准库，通过本地 \`WM_COPYDATA\` 消息与正在运行的鼠标手势插件通信。
-- **进制转换示例**：\`package/examples/convert_base.py\` 与 \`winshun_toast.py\` 放在同一目录即可使用。复制到 \`D:/Tools\` 后，QuickPanel 动作可写为：
+- Quicker 风格通知：动作脚本可以通过 package/tools/winshun_toast.py 调用 show_toast(text, kind="result") 显示蓝色结果条，kind="info" 显示橙色状态/错误条。通知固定在鼠标所在显示器右下角，最多堆叠 4 条，默认 5 秒自动消失，点击右上角 × 可关闭；不抢焦点。Python helper 只用标准库，通过本地 WM_COPYDATA 消息与正在运行的鼠标手势插件通信。
+- 进制转换示例：package/examples/convert_base.py 与 winshun_toast.py 放在同一目录即可使用。复制到 D:/Tools 后，QuickPanel 动作可写为：
+  {"on":"bar:1","name":"进制转换","run":"py -3 \\"D:/Tools/convert_base.py\\" \\"{query}\\"","hidden":true}
   \`\`\`json
   {"on":"bar:1","name":"进制转换","run":"py -3 \\"D:/Tools/convert_base.py\\" \\"{query}\\"","hidden":true}
   \`\`\`
