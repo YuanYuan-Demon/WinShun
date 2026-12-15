@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QWindow>
+#include <QUuid>
 
 #include <windows.h>
 #include <dwmapi.h>
@@ -218,6 +219,13 @@ QVariantList GestureEditor::categories() const
         }
         out.append(QVariantMap {{u"title"_s, qstr(gestures::categoryTitle(category, m_chinese))}, {u"icon"_s, icon}, {u"items"_s, items}});
     }
+    QVariantList actions;
+    if (const auto library = gestures::parseWorkflowLibrary(m_actionLibrary.toStdString())) {
+        for (const auto& w : *library)
+            actions.append(QVariantMap {{u"id"_s, QString::fromStdString(w.id)}, {u"title"_s, qstr(w.name)}, {u"kind"_s, u"workflow"_s}, {u"note"_s, Text::tr("执行已保存的动作")}});
+    }
+    if (!actions.empty())
+        out.append(QVariantMap {{u"title"_s, Text::tr("动作库")}, {u"icon"_s, u"ph:list"_s}, {u"items"_s, actions}});
     return out;
 }
 
@@ -236,6 +244,7 @@ void GestureEditor::setChinese(bool chinese)
     m_chinese = chinese;
     m_rules.setChinese(chinese);
     emit chineseChanged();
+    emit categoriesChanged();
 }
 
 void GestureEditor::setTrail(bool on)
@@ -299,6 +308,66 @@ QString GestureEditor::quickPanelExample() const
 {
     const auto json = gestures::rulesJson(gestures::defaultQuickPanelRules());
     return QString::fromUtf8(QJsonDocument::fromJson(QByteArray::fromStdString(json)).toJson(QJsonDocument::Indented));
+}
+
+void GestureEditor::setActionLibrary(const QString& text)
+{
+    if (m_actionLibrary == text)
+        return;
+    m_actionLibrary = text;
+    remember(m_pendingActionLibrary, text);
+    emit actionLibraryChanged();
+    emit categoriesChanged();
+    emit saveRequested({{u"actionLibrary"_s, text}});
+}
+
+QVariantList GestureEditor::workflowItems() const
+{
+    const auto library = gestures::parseWorkflowLibrary(m_actionLibrary.toStdString());
+    if (!library)
+        return {};
+    const auto json = QJsonDocument::fromJson(QByteArray::fromStdString(gestures::workflowLibraryJson(*library)));
+    return json.object().value(u"actions"_s).toArray().toVariantList();
+}
+
+QString GestureEditor::saveWorkflow(const QString& id, const QString& name, const QVariantList& steps)
+{
+    auto library = gestures::parseWorkflowLibrary(m_actionLibrary.toStdString());
+    if (!library)
+        return Text::tr("动作库数据无效，未覆盖原数据");
+    const auto key = id.isEmpty() ? QUuid::createUuid().toString(QUuid::WithoutBraces) : id;
+    const QJsonObject item {{u"id"_s, key}, {u"name"_s, name}, {u"steps"_s, QJsonArray::fromVariantList(steps)}};
+    const QJsonObject document {{u"version"_s, 1}, {u"actions"_s, QJsonArray {item}}};
+    auto parsed = gestures::parseWorkflowLibrary(QJsonDocument(document).toJson(QJsonDocument::Compact).toStdString());
+    if (!parsed)
+        return Text::tr("请检查动作名称、步骤及变量名（字母、数字、下划线或连字符）");
+    const auto existing = std::ranges::find_if(*library, [&](const gestures::Workflow& w) { return w.id == key.toStdString(); });
+    if (existing == library->end())
+        library->push_back(std::move(parsed->front()));
+    else
+        *existing = std::move(parsed->front());
+    const auto json = gestures::workflowLibraryJson(*library);
+    if (!gestures::parseWorkflowLibrary(json))
+        return Text::tr("动作库超过大小限制");
+    setActionLibrary(QString::fromUtf8(QJsonDocument::fromJson(QByteArray::fromStdString(json)).toJson(QJsonDocument::Indented)));
+    return {};
+}
+
+QString GestureEditor::deleteWorkflow(const QString& id)
+{
+    auto library = gestures::parseWorkflowLibrary(m_actionLibrary.toStdString());
+    if (!library)
+        return Text::tr("动作库数据无效");
+    // Prevent silently breaking an existing trigger.
+    const auto bound = [&](const gestures::Rule& r) {
+        return r.action.kind == gestures::Action::Kind::Workflow && qstr(r.action.target) == id;
+    };
+    const auto panel = gestures::quickPanelButtons(m_quickPanelRules.toStdString());
+    if (std::ranges::any_of(m_rules.rules(), bound) || std::ranges::any_of(panel, bound))
+        return Text::tr("动作仍绑定到快捷面板或手势，请先解除绑定");
+    std::erase_if(*library, [&](const gestures::Workflow& w) { return w.id == id.toStdString(); });
+    setActionLibrary(QString::fromStdString(gestures::workflowLibraryJson(*library)));
+    return {};
 }
 
 QVariantList GestureEditor::quickPanelSlots() const
@@ -553,6 +622,19 @@ void GestureEditor::applyState(const QJsonObject& state, bool first)
             && incoming != m_quickPanelRules) {
             m_quickPanelRules = incoming;
             emit quickPanelRulesChanged();
+        }
+    }
+    if (state.value(u"actionLibrary"_s).isString()) {
+        const QString incoming = state.value(u"actionLibrary"_s).toString();
+        if (first) {
+            m_pendingActionLibrary.clear();
+            m_heardActionLibrary = incoming;
+        }
+        if ((first || accept(m_pendingActionLibrary, m_heardActionLibrary, incoming, m_actionLibrary))
+            && incoming != m_actionLibrary) {
+            m_actionLibrary = incoming;
+            emit actionLibraryChanged();
+            emit categoriesChanged();
         }
     }
     flag("paused", m_paused, m_pendingPaused, m_heardPaused, &GestureEditor::pausedChanged);

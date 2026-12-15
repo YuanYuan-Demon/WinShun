@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <numbers>
 #include <limits>
+#include <map>
+#include <cwctype>
 #include <span>
 #include <utility>
 
@@ -677,6 +679,28 @@ Action builtinAction(Builtin builtin)
     return a;
 }
 
+namespace {
+bool workflowIdentifier(std::string_view id, std::size_t limit)
+{
+    if (id.empty() || id.size() > limit)
+        return false;
+    return std::ranges::all_of(id, [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+            || (c >= '0' && c <= '9') || c == '_' || c == '-';
+    });
+}
+}
+
+Action workflowAction(std::wstring_view id)
+{
+    Action action;
+    action.target = trimmed(id);
+    action.text = action.target;
+    action.kind = workflowIdentifier(winshun::utf8(action.target), 64)
+        ? Action::Kind::Workflow : Action::Kind::Invalid;
+    return action;
+}
+
 Action keysAction(std::wstring_view written)
 {
     Action a;
@@ -903,6 +927,8 @@ std::wstring actionTitle(const Action& action, bool chinese)
     }
     case Action::Kind::Run:
         return (chinese ? L"运行 " : L"Run ") + shortened(action.target, 24);
+    case Action::Kind::Workflow:
+        return (chinese ? L"动作 " : L"Action ") + action.target;
     case Action::Kind::Invalid:
         return (chinese ? L"看不懂：" : L"Not understood: ") + action.text;
     }
@@ -1686,6 +1712,9 @@ std::string rulesJson(const std::vector<Rule>& rules)
             if (r.action.admin)
                 o.set("admin", true);
             break;
+        case Action::Kind::Workflow:
+            o.set("workflow", winshun::utf8(r.action.target));
+            break;
         case Action::Kind::Invalid:
             o.set("do", winshun::utf8(r.action.text)); // kept as written, shown as not understood
             break;
@@ -1746,6 +1775,8 @@ std::optional<std::vector<Rule>> parseRules(std::string_view json)
             r.action = typeAction(winshun::wide(o["type"].toString()));
         } else if (o["run"].isString()) {
             r.action = runAction(winshun::wide(o["run"].toString()), o["hidden"].toBool(), o["admin"].toBool());
+        } else if (o["workflow"].isString()) {
+            r.action = workflowAction(winshun::wide(o["workflow"].toString()));
         }
         if (o["name"].isString())
             r.name = cleanName(winshun::wide(o["name"].toString()));
@@ -1754,6 +1785,122 @@ std::optional<std::vector<Rule>> parseRules(std::string_view json)
         rules.push_back(std::move(r));
     }
     return rules;
+}
+
+std::optional<std::vector<Workflow>> parseWorkflowLibrary(std::string_view json)
+{
+    if (json.empty())
+        return std::vector<Workflow>{};
+    if (json.size() > 1024 * 1024)
+        return std::nullopt;
+    const auto root = winshun::Json::parse(std::string(json));
+    if (!root || !root->isObject() || (*root)["version"].toInt() != 1 || !(*root)["actions"].isArray())
+        return std::nullopt;
+    std::vector<Workflow> out;
+    for (const auto& item : (*root)["actions"].toArray()) {
+        if (!item.isObject() || !item["id"].isString() || !item["name"].isString() || !item["steps"].isArray()
+            || out.size() >= 64)
+            return std::nullopt;
+        Workflow workflow {item["id"].toString(), cleanName(winshun::wide(item["name"].toString())), {}};
+        if (!workflowIdentifier(workflow.id, 64) || workflow.name.empty()
+            || std::ranges::any_of(out, [&](const Workflow& other) { return other.id == workflow.id; }))
+            return std::nullopt;
+        for (const auto& step : item["steps"].toArray()) {
+            if (!step.isObject() || !step["type"].isString() || workflow.steps.size() >= 32)
+                return std::nullopt;
+            WorkflowStep s {step["type"].toString(), step["input"].toString(),
+                step["output"].toString(), winshun::wide(step["text"].toString())};
+            const bool source = s.type == "selection" || s.type == "literal";
+            const bool transform = s.type == "trim" || s.type == "upper" || s.type == "lower" || s.type == "convertbase";
+            const bool sink = s.type == "toast" || s.type == "copy";
+            if ((!source && !transform && !sink) || (!source && !workflowIdentifier(s.input, 32))
+                || (!sink && !workflowIdentifier(s.output, 32)) || s.text.size() > 65536)
+                return std::nullopt;
+            workflow.steps.push_back(std::move(s));
+        }
+        if (workflow.steps.empty())
+            return std::nullopt;
+        out.push_back(std::move(workflow));
+    }
+    return out;
+}
+
+std::string workflowLibraryJson(const std::vector<Workflow>& workflows)
+{
+    winshun::Json actions = winshun::Json::Array {};
+    for (const auto& w : workflows) {
+        winshun::Json steps = winshun::Json::Array {};
+        for (const auto& s : w.steps) {
+            winshun::Json item = winshun::Json::Object {{"type", s.type}};
+            if (!s.input.empty()) item.set("input", s.input);
+            if (!s.output.empty()) item.set("output", s.output);
+            if (!s.text.empty()) item.set("text", winshun::utf8(s.text));
+            steps.push(std::move(item));
+        }
+        actions.push(winshun::Json::Object {{"id", w.id}, {"name", winshun::utf8(w.name)}, {"steps", steps}});
+    }
+    return winshun::Json(winshun::Json::Object {{"version", 1}, {"actions", actions}}).dump();
+}
+
+const Workflow* findWorkflow(const std::vector<Workflow>& workflows, std::wstring_view id)
+{
+    const auto key = winshun::utf8(std::wstring(id));
+    const auto it = std::ranges::find_if(workflows, [&](const Workflow& w) { return w.id == key; });
+    return it == workflows.end() ? nullptr : &*it;
+}
+
+bool workflowUsesSelection(const Workflow& workflow)
+{
+    return std::ranges::any_of(workflow.steps, [](const WorkflowStep& s) { return s.type == "selection"; });
+}
+
+WorkflowResult evaluateWorkflow(const Workflow& workflow, std::wstring_view selection)
+{
+    std::map<std::string, std::wstring> variables;
+    WorkflowResult result;
+    const auto failed = [](std::size_t i, const std::wstring& message) -> WorkflowResult {
+        return {L"Step " + std::to_wstring(i + 1) + L": " + message, {}};
+    };
+    if (selection.size() > 65536 || workflow.steps.size() > 32)
+        return {L"Input or workflow too large", {}};
+    for (std::size_t i = 0; i < workflow.steps.size(); ++i) {
+        const auto& s = workflow.steps[i];
+        if (s.type == "selection") {
+            if (selection.empty())
+                return failed(i, L"No selected text");
+            variables[s.output] = std::wstring(selection);
+            continue;
+        }
+        if (s.type == "literal") {
+            variables[s.output] = s.text;
+            continue;
+        }
+        const auto input = variables.find(s.input);
+        if (input == variables.end())
+            return failed(i, L"Undefined variable: " + winshun::wide(s.input));
+        std::wstring value = input->second;
+        if (s.type == "toast" || s.type == "copy") {
+            if (s.type == "toast" && value.size() > 4096)
+                return failed(i, L"Notification too long (4096 UTF-16 units)");
+            result.effects.push_back({s.type == "toast" ? WorkflowEffect::Kind::Toast : WorkflowEffect::Kind::Copy, std::move(value)});
+            continue;
+        }
+        if (s.type == "trim")
+            value = trimmed(value);
+        else if (s.type == "upper" || s.type == "lower") {
+            for (auto& c : value)
+                c = static_cast<wchar_t>(s.type == "upper" ? std::towupper(c) : std::towlower(c));
+        } else if (s.type == "convertbase") {
+            const auto converted = convertBase(value);
+            if (!converted)
+                return failed(i, L"Invalid integer or magnitude exceeds uint64");
+            value = *converted;
+        } else {
+            return failed(i, L"Unknown component");
+        }
+        variables[s.output] = std::move(value);
+    }
+    return result;
 }
 
 std::vector<Rule> defaultBarRules()

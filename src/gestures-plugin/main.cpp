@@ -111,6 +111,8 @@ gestures::Settings settingsFrom(const Json& s)
     out.barOnly = s["barOnly"].toBool();
     out.bar = out.barOnly || s["bar"].toBool();
     out.quickPanelRules = gestures::quickPanelButtons(s["quickPanelRules"].toString());
+    if (auto library = gestures::parseWorkflowLibrary(s["actionLibrary"].toString()))
+        out.workflows = std::move(*library);
     out.quickPanel = s["quickPanel"].toBool() && !out.quickPanelRules.empty();
     return out;
 }
@@ -343,6 +345,7 @@ private:
         state.set("barOnly", g.barOnly);
         state.set("quickPanel", s["quickPanel"].toBool());
         state.set("quickPanelRules", s["quickPanelRules"].toString());
+        state.set("actionLibrary", s["actionLibrary"].toString());
         state.set("paused", m_engine && m_engine->paused());
         state.set("appearance", appearance());
         {

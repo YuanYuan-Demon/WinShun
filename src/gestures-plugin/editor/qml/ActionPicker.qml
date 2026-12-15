@@ -75,8 +75,8 @@ PickerPanel {
         anchor = button
         stage = "menu"
         keysProblem = ""
-        const here = editor.categories.findIndex(c => c.items.some(item => item.id === current.id))
-        category = current.kind === "builtin" && here >= 0 ? here : 0
+        const here = editor.categories.findIndex(c => c.items.some(item => item.id === current.id && (item.kind ?? "builtin") === current.kind))
+        category = here >= 0 ? here : 0
         open = true
     }
 
@@ -275,7 +275,7 @@ PickerPanel {
 
         // The one in use now in sight as its category opens, else from the top.
         function showMarked() {
-            const at = picker.current.kind === "builtin" ? items.findIndex(item => item.id === picker.current.id) : -1
+            const at = items.findIndex(item => item.id === picker.current.id && (item.kind ?? "builtin") === picker.current.kind)
             const rowTop = Math.max(0, at) * Theme.menuItemHeight
             contentY = Math.max(0, Math.min(rowTop + Theme.menuItemHeight - height, contentHeight - height))
         }
@@ -305,8 +305,12 @@ PickerPanel {
                     width: actionRows.width
                     text: modelData.title
                     note: modelData.note
-                    marked: picker.current.kind === "builtin" && picker.current.id === modelData.id
-                    onClicked: picker.choose("builtin", modelData.id)
+                    marked: picker.current.kind === (modelData.kind ?? "builtin") && picker.current.id === modelData.id
+                    onClicked: {
+                        if (modelData.kind === "workflow" && picker.named && !nameInput.text.trim())
+                            nameInput.text = modelData.title
+                        picker.choose(modelData.kind ?? "builtin", modelData.id)
+                    }
                 }
             }
         }

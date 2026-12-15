@@ -12,6 +12,53 @@ Column {
     required property ProgramPicker programPicker
     required property ActionPicker actionPicker
     property bool showAdvancedQuickPanel: false
+    property bool editingWorkflow: false
+    property string workflowId: ""
+    property string workflowName: ""
+    property var workflowSteps: []
+    property string workflowError: ""
+    readonly property var components: [
+        { type: "selection", title: qsTr("获取选中文字") },
+        { type: "literal", title: qsTr("文本常量") },
+        { type: "trim", title: qsTr("去除首尾空白") },
+        { type: "upper", title: qsTr("转大写") },
+        { type: "lower", title: qsTr("转小写") },
+        { type: "convertbase", title: qsTr("进制转换") },
+        { type: "toast", title: qsTr("显示通知") },
+        { type: "copy", title: qsTr("复制到剪贴板") }
+    ]
+    function editWorkflow(item) {
+        workflowId = item ? item.id : ""
+        workflowName = item ? item.name : ""
+        workflowSteps = item ? JSON.parse(JSON.stringify(item.steps)) : []
+        workflowError = ""
+        editingWorkflow = true
+    }
+    function addStep(type) {
+        if (workflowSteps.length >= 32)
+            return
+        const source = type === "selection" || type === "literal"
+        const sink = type === "toast" || type === "copy"
+        let input = "selection"
+        for (let i = workflowSteps.length - 1; i >= 0; --i) {
+            if (workflowSteps[i].output) {
+                input = workflowSteps[i].output
+                break
+            }
+        }
+        workflowSteps = workflowSteps.concat([{ type: type, input: source ? "" : input,
+            output: sink ? "" : type === "selection" ? "selection" : "result", text: "" }])
+    }
+    function moveStep(index, offset) {
+        const next = index + offset
+        if (next < 0 || next >= workflowSteps.length)
+            return
+        const steps = workflowSteps.slice()
+        const step = steps[index]
+        steps[index] = steps[next]
+        steps[next] = step
+        workflowSteps = steps
+    }
     property real dpr: Screen.devicePixelRatio
     property bool confirming: false // 恢复默认 asked once
 
@@ -135,6 +182,257 @@ Column {
                     visible: page.showAdvancedQuickPanel
                     text: qsTr("填入默认动作示例")
                     onClicked: page.editor.quickPanelRules = page.editor.quickPanelExample
+                }
+            }
+        }
+        SettingRow {
+            title: qsTr("独立动作库")
+            description: qsTr("动作独立保存，可在快捷面板、手势或快捷键的动作选择器中复用。通过组件与变量组合执行步骤。")
+
+            body: Column {
+                width: parent.width
+                spacing: 8
+                Repeater {
+                    model: {
+                        const saved = page.editor.actionLibrary
+                        return page.editor.workflowItems()
+                    }
+                    delegate: Row {
+                        id: savedRow
+                        required property var modelData
+                        width: parent.width
+                        spacing: 8
+                        ActionButton {
+                            width: Math.max(120, savedRow.width - removeButton.width - 8)
+                            text: savedRow.modelData.name
+                            icon: "ph:list"
+                            dpr: page.dpr
+                            onClicked: page.editWorkflow(savedRow.modelData)
+                        }
+                        FlatButton {
+                            id: removeButton
+                            dpr: page.dpr
+                            text: qsTr("删除")
+                            onClicked: page.workflowError = page.editor.deleteWorkflow(savedRow.modelData.id)
+                        }
+                    }
+                }
+                Flow {
+                    width: parent.width
+                    spacing: 8
+                    FlatButton {
+                        text: qsTr("新建动作")
+                        dpr: page.dpr
+                        onClicked: page.editWorkflow(null)
+                    }
+                    FlatButton {
+                        text: qsTr("进制转换示例")
+                        dpr: page.dpr
+                        onClicked: {
+                            page.editWorkflow(null)
+                            page.workflowName = qsTr("进制转换")
+                            page.addStep("selection")
+                            page.addStep("convertbase")
+                            page.addStep("toast")
+                        }
+                    }
+                }
+                Column {
+                    width: parent.width
+                    visible: page.editingWorkflow
+                    spacing: 8
+                    Text {
+                        text: qsTr("动作名称")
+                        color: Theme.subtext
+                        font.pixelSize: Theme.fontCaption
+                    }
+                    Rectangle {
+                        width: parent.width
+                        height: 32
+                        radius: Theme.controlRadius
+                        color: "transparent"
+                        border.color: Theme.subtext
+                        TextInput {
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            text: page.workflowName
+                            color: Theme.text
+                            font.pixelSize: Theme.fontBody
+                            selectByMouse: true
+                            clip: true
+                            onTextEdited: page.workflowName = text
+                        }
+                    }
+                    Text {
+                        text: qsTr("添加组件")
+                        color: Theme.subtext
+                        font.pixelSize: Theme.fontCaption
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: 6
+                        Repeater {
+                            model: page.components
+                            delegate: FlatButton {
+                                required property var modelData
+                                dpr: page.dpr
+                                text: modelData.title
+                                enabled: page.workflowSteps.length < 32
+                                onClicked: page.addStep(modelData.type)
+                            }
+                        }
+                    }
+                    Repeater {
+                        model: page.workflowSteps
+                        delegate: Column {
+                            id: stepRow
+                            required property var modelData
+                            required property int index
+                            readonly property bool source: modelData.type === "selection" || modelData.type === "literal"
+                            readonly property bool sink: modelData.type === "toast" || modelData.type === "copy"
+                            width: parent.width
+                            spacing: 4
+                            Row {
+                                width: parent.width
+                                spacing: 6
+                                Text {
+                                    width: Math.max(80, parent.width - stepTools.width - 6)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: String(stepRow.index + 1) + ". " + (page.components.find(c => c.type === stepRow.modelData.type)?.title ?? stepRow.modelData.type)
+                                    color: Theme.text
+                                    font.pixelSize: Theme.fontBody
+                                    elide: Text.ElideRight
+                                }
+                                Row {
+                                    id: stepTools
+                                    spacing: 4
+                                    FlatButton {
+                                        dpr: page.dpr
+                                        glyph: "ph:arrow-up"
+                                        enabled: stepRow.index > 0
+                                        onClicked: page.moveStep(stepRow.index, -1)
+                                    }
+                                    FlatButton {
+                                        dpr: page.dpr
+                                        glyph: "ph:arrow-down"
+                                        enabled: stepRow.index + 1 < page.workflowSteps.length
+                                        onClicked: page.moveStep(stepRow.index, 1)
+                                    }
+                                    FlatButton {
+                                        dpr: page.dpr
+                                        text: qsTr("移除")
+                                        onClicked: page.workflowSteps = page.workflowSteps.filter((s, i) => i !== stepRow.index)
+                                    }
+                                }
+                            }
+                            Row {
+                                width: parent.width
+                                spacing: 8
+                                visible: !stepRow.source
+                                Text {
+                                    width: 64
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: qsTr("输入变量")
+                                    color: Theme.subtext
+                                    font.pixelSize: Theme.fontCaption
+                                }
+                                Rectangle {
+                                    width: Math.max(80, parent.width - 72)
+                                    height: 28
+                                    radius: Theme.controlRadius
+                                    color: "transparent"
+                                    border.color: Theme.subtext
+                                    TextInput {
+                                        anchors.fill: parent
+                                        anchors.margins: 4
+                                        text: stepRow.modelData.input ?? ""
+                                        color: Theme.text
+                                        font.pixelSize: Theme.fontBody
+                                        selectByMouse: true
+                                        clip: true
+                                        onTextEdited: stepRow.modelData.input = text
+                                    }
+                                }
+                            }
+                            Row {
+                                width: parent.width
+                                spacing: 8
+                                visible: !stepRow.sink
+                                Text {
+                                    width: 64
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: qsTr("输出变量")
+                                    color: Theme.subtext
+                                    font.pixelSize: Theme.fontCaption
+                                }
+                                Rectangle {
+                                    width: Math.max(80, parent.width - 72)
+                                    height: 28
+                                    radius: Theme.controlRadius
+                                    color: "transparent"
+                                    border.color: Theme.subtext
+                                    TextInput {
+                                        anchors.fill: parent
+                                        anchors.margins: 4
+                                        text: stepRow.modelData.output ?? ""
+                                        color: Theme.text
+                                        font.pixelSize: Theme.fontBody
+                                        selectByMouse: true
+                                        clip: true
+                                        onTextEdited: stepRow.modelData.output = text
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                visible: stepRow.modelData.type === "literal"
+                                width: parent.width
+                                height: 32
+                                radius: Theme.controlRadius
+                                color: "transparent"
+                                border.color: Theme.subtext
+                                TextInput {
+                                    anchors.fill: parent
+                                    anchors.margins: 6
+                                    text: stepRow.modelData.text ?? ""
+                                    color: Theme.text
+                                    font.pixelSize: Theme.fontBody
+                                    selectByMouse: true
+                                    clip: true
+                                    onTextEdited: stepRow.modelData.text = text
+                                }
+                            }
+                        }
+                    }
+                    Row {
+                        spacing: 8
+                        FlatButton {
+                            text: qsTr("保存动作")
+                            highlighted: true
+                            dpr: page.dpr
+                            enabled: page.workflowName.trim().length > 0 && page.workflowSteps.length > 0
+                            onClicked: {
+                                page.workflowError = page.editor.saveWorkflow(page.workflowId, page.workflowName, page.workflowSteps)
+                                if (!page.workflowError)
+                                    page.editingWorkflow = false
+                            }
+                        }
+                        FlatButton {
+                            text: qsTr("取消")
+                            dpr: page.dpr
+                            onClicked: {
+                                page.editingWorkflow = false
+                                page.workflowError = ""
+                            }
+                        }
+                    }
+                }
+                Text {
+                    visible: page.workflowError.length > 0
+                    width: parent.width
+                    text: page.workflowError
+                    color: Theme.danger
+                    wrapMode: Text.Wrap
+                    font.pixelSize: Theme.fontCaption
                 }
             }
         }

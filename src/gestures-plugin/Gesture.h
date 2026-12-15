@@ -178,6 +178,7 @@ struct Action {
         Open, // a program, shortcut, file, folder or web address
         Type, // these words typed where the caret is
         Run, // a command line, as the Run box or a command prompt takes it
+        Workflow, // reference to a saved action in the independent library
         Invalid, // none of these: shown as such in the hint
     };
     Kind kind = Kind::Nothing;
@@ -202,6 +203,7 @@ Action openAction(std::wstring_view target);
 Action typeAction(std::wstring_view words);
 Action runAction(std::wstring_view line, bool hidden = false, bool admin = false);
 Action builtinAction(Builtin builtin);
+Action workflowAction(std::wstring_view id);
 
 // Its title in the hint and the settings: the builtin's name in the
 // language, the keys or the target as written. Empty for Nothing.
@@ -503,6 +505,35 @@ constexpr int clampCornerDwell(int ms) noexcept
     return ms < kMinCornerDwellMs ? kMinCornerDwellMs : ms > kMaxCornerDwellMs ? kMaxCornerDwellMs : ms;
 }
 
+// Small, bounded, sequential workflows. IDs are independent of trigger rules.
+struct WorkflowStep {
+    std::string type;
+    std::string input;
+    std::string output;
+    std::wstring text;
+    bool operator==(const WorkflowStep&) const = default;
+};
+struct Workflow {
+    std::string id;
+    std::wstring name;
+    std::vector<WorkflowStep> steps;
+    bool operator==(const Workflow&) const = default;
+};
+struct WorkflowEffect {
+    enum class Kind { Toast, Copy };
+    Kind kind = Kind::Toast;
+    std::wstring text;
+};
+struct WorkflowResult {
+    std::wstring error;
+    std::vector<WorkflowEffect> effects;
+};
+std::optional<std::vector<Workflow>> parseWorkflowLibrary(std::string_view json);
+std::string workflowLibraryJson(const std::vector<Workflow>& workflows);
+const Workflow* findWorkflow(const std::vector<Workflow>& workflows, std::wstring_view id);
+bool workflowUsesSelection(const Workflow& workflow);
+WorkflowResult evaluateWorkflow(const Workflow& workflow, std::wstring_view selection);
+
 struct Settings {
     std::vector<Rule> rules;
     std::vector<std::wstring> excluded; // programs whose windows keep trigger buttons
@@ -519,6 +550,7 @@ struct Settings {
     bool barOnly = false;
     bool quickPanel = false; // opt-in: hold the right button still, then release
     std::vector<Rule> quickPanelRules;
+    std::vector<Workflow> workflows;
 };
 
 // Only the engine and the launcher's status list see this copy. Keep every

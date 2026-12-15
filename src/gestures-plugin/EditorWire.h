@@ -12,7 +12,7 @@
 namespace gestures {
 
 // Text settings: the rules' JSON, the trigger buttons ("right,middle"), the programs left alone ("a.exe;b.exe").
-inline constexpr std::array kSavedTexts {"rules", "buttons", "exclude", "quickPanelRules"};
+inline constexpr std::array kSavedTexts {"rules", "buttons", "exclude", "quickPanelRules", "actionLibrary"};
 inline constexpr std::array kSavedFlags {"trail", "fullScreen", "bar", "barOnly", "cornersInExcluded", "quickPanel"};
 inline constexpr std::array kSavedNumbers {"brightnessStep", "cornerDelay"};
 

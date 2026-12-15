@@ -1564,6 +1564,38 @@ private slots:
         QVERIFY(!activeSettings(settings).quickPanel);
     }
 
+    void reusableWorkflowLibrary()
+    {
+        const std::string json = R"({"version":1,"actions":[{"id":"convert","name":"Convert","steps":[{"type":"selection","output":"selection"},{"type":"convertbase","input":"selection","output":"result"},{"type":"toast","input":"result"},{"type":"copy","input":"result"}]}]})";
+        const auto library = parseWorkflowLibrary(json);
+        QVERIFY(library);
+        QCOMPARE(library->size(), std::size_t(1));
+        QVERIFY(parseWorkflowLibrary(workflowLibraryJson(*library)) == library);
+        const auto* workflow = findWorkflow(*library, L"convert");
+        QVERIFY(workflow);
+        QVERIFY(workflowUsesSelection(*workflow));
+        const auto result = evaluateWorkflow(*workflow, L"255");
+        QVERIFY(result.error.empty());
+        QCOMPARE(result.effects.size(), std::size_t(2));
+        QVERIFY(result.effects.front().kind == WorkflowEffect::Kind::Toast);
+        QVERIFY(result.effects.back().kind == WorkflowEffect::Kind::Copy);
+        QVERIFY(result.effects.front().text == L"BIN  11111111\nDEC  255\nHEX  FF");
+        QVERIFY(!evaluateWorkflow(*workflow, L"bad").error.empty());
+        QVERIFY(evaluateWorkflow(*workflow, L"bad").effects.empty());
+        QVERIFY(!parseWorkflowLibrary(R"({"version":1,"actions":[{"id":"a","name":"A","steps":[{"type":"unknown"}]}]})"));
+        const auto rule = quickPanelButtons(R"({"rules":[{"on":"bar:1","workflow":"convert"}]})");
+        QCOMPARE(rule.size(), std::size_t(1));
+        QVERIFY(rule.front().action.kind == Action::Kind::Workflow);
+        QVERIFY(parseRules(rulesJson(rule)) == std::optional<std::vector<Rule>>(rule));
+        Workflow literal {"literal", L"Literal", {{"literal", "", "value", L" hello "}, {"trim", "value", "trimmed", L""}, {"upper", "trimmed", "result", L""}, {"toast", "result", "", L""}}};
+        QVERIFY(!workflowUsesSelection(literal));
+        const auto text = evaluateWorkflow(literal, L"");
+        QVERIFY(text.error.empty());
+        QVERIFY(text.effects.front().text == L"HELLO");
+        literal.steps.back().input = "missing";
+        QVERIFY(!evaluateWorkflow(literal, L"").error.empty());
+    }
+
     void nativeBaseConversion()
     {
         const auto converted = convertBase(L"12345");

@@ -219,6 +219,7 @@ BarButton barButton(const Rule& rule, bool chinese)
     case Action::Kind::Open: button.icon = BarIcon::Open; break;
     case Action::Kind::Type: button.icon = BarIcon::Type; break;
     case Action::Kind::Run: button.icon = BarIcon::Run; break;
+    case Action::Kind::Workflow: button.icon = BarIcon::Other; break;
     case Action::Kind::Nothing:
     case Action::Kind::Invalid: break;
     case Action::Kind::Builtin: {
@@ -2205,7 +2206,13 @@ void Engine::shortcutPressed(const std::string& on)
 void Engine::perform(const Rule& rule, const Target& target)
 {
     const Action& a = rule.action;
-    if (target.words.empty() && (needsWords(a) || target.onlyWithWords)) {
+    const auto settings = shared();
+    const Workflow* workflow = a.kind == Action::Kind::Workflow ? findWorkflow(settings->settings.workflows, a.target) : nullptr;
+    if (a.kind == Action::Kind::Workflow && !workflow) {
+        m_cards.toast(ToastKind::Info, settings->look.chinese ? L"动作不存在，或动作库无效" : L"Action not found or invalid library");
+        return;
+    }
+    if (target.words.empty() && (needsWords(a) || target.onlyWithWords || (workflow && workflowUsesSelection(*workflow)))) {
         if (target.wordsRead)
             noWords(target.at, true);
         else
@@ -2234,6 +2241,25 @@ void Engine::perform(const Rule& rule, const Target& target)
     case Action::Kind::Run:
         m_options.run(a.target, target.words, a.hidden, a.admin);
         break;
+    case Action::Kind::Workflow: {
+        const auto result = evaluateWorkflow(*workflow, target.words);
+        if (!result.error.empty()) {
+            m_cards.toast(ToastKind::Info, result.error);
+            break;
+        }
+        // Evaluate everything before dispatching output effects. Clipboard host calls are asynchronous.
+        // Keep only the final clipboard value, so multiple copy components have deterministic results.
+        const WorkflowEffect* copy = nullptr;
+        for (const auto& effect : result.effects) {
+            if (effect.kind == WorkflowEffect::Kind::Toast)
+                m_cards.toast(ToastKind::Result, effect.text);
+            else
+                copy = &effect;
+        }
+        if (copy && m_options.copy)
+            m_options.copy(copy->text);
+        break;
+    }
     case Action::Kind::Type:
         if (target.root && bringToFront(target.root))
             typeText(a.target);

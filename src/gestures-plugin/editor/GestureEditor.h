@@ -36,6 +36,7 @@ class GestureEditor : public QObject {
     Q_PROPERTY(bool quickPanel READ quickPanel WRITE setQuickPanel NOTIFY quickPanelChanged)
     Q_PROPERTY(QString quickPanelRules READ quickPanelRules WRITE setQuickPanelRules NOTIFY quickPanelRulesChanged)
     Q_PROPERTY(QString quickPanelExample READ quickPanelExample CONSTANT)
+    Q_PROPERTY(QString actionLibrary READ actionLibrary NOTIFY actionLibraryChanged)
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
     Q_PROPERTY(int brightnessStep READ brightnessStep WRITE setBrightnessStep NOTIFY brightnessStepChanged)
     // The corners and edges work in the programs left alone too (GitHub #651).
@@ -48,7 +49,7 @@ class GestureEditor : public QObject {
     // The programs with rules of their own ({name, count}), those added here after them.
     Q_PROPERTY(QVariantList programs READ programs NOTIFY programsChanged)
     // The builtin actions by category ({title, icon, items: [{id, title, note}]}), for the picker.
-    Q_PROPERTY(QVariantList categories READ categories NOTIFY chineseChanged)
+    Q_PROPERTY(QVariantList categories READ categories NOTIFY categoriesChanged)
     // The places in Windows 打开 offers by name ({target, title}).
     Q_PROPERTY(QVariantList places READ places NOTIFY chineseChanged)
     // The rules' shortcuts another program holds, as the rules write them ("key:Ctrl+Alt+T").
@@ -70,6 +71,10 @@ public:
     QString quickPanelRules() const { return m_quickPanelRules; }
     void setQuickPanelRules(const QString& text);
     QString quickPanelExample() const;
+    QString actionLibrary() const { return m_actionLibrary; }
+    Q_INVOKABLE QVariantList workflowItems() const;
+    Q_INVOKABLE QString saveWorkflow(const QString& id, const QString& name, const QVariantList& steps);
+    Q_INVOKABLE QString deleteWorkflow(const QString& id);
     Q_INVOKABLE QVariantList quickPanelSlots() const;
     Q_INVOKABLE void setQuickPanelAction(int slot, const QString& kind, const QString& value, const QString& name);
     Q_INVOKABLE void renameQuickPanelAction(int slot, const QString& name);
@@ -156,6 +161,8 @@ signals:
     void barOnlyChanged();
     void quickPanelChanged();
     void quickPanelRulesChanged();
+    void actionLibraryChanged();
+    void categoriesChanged();
     void pausedChanged();
     void brightnessStepChanged();
     void cornersInExcludedChanged();
@@ -179,6 +186,7 @@ private:
     void saveRules();
     void saveButtons();
     void saveExcluded();
+    void setActionLibrary(const QString& text);
     int slotRow(const QString& on, const QString& app) const;
     static bool accept(QStringList& pending, QString& heard, const QString& incoming, const QString& current);
 
@@ -199,6 +207,9 @@ private:
     QString m_heardQuickPanel;
     QStringList m_pendingQuickPanelRules;
     QString m_heardQuickPanelRules;
+    QString m_actionLibrary;
+    QStringList m_pendingActionLibrary;
+    QString m_heardActionLibrary;
     bool m_paused = false;
     int m_brightnessStep = 5;
     bool m_cornersInExcluded = false;

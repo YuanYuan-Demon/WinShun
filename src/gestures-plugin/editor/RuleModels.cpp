@@ -102,6 +102,8 @@ gestures::Action makeAction(const QString& kind, const QString& value)
         return gestures::openAction(wstr(value));
     if (kind == u"type")
         return gestures::typeAction(wstr(value));
+    if (kind == u"workflow")
+        return gestures::workflowAction(wstr(value));
     if (const QStringList words = kind.split(u' '); words.first() == u"run")
         return gestures::runAction(wstr(value), words.contains(u"hidden"_s), words.contains(u"admin"_s));
     return {};
@@ -116,6 +118,7 @@ QString kindName(gestures::Action::Kind kind)
     case gestures::Action::Kind::Open: return u"open"_s;
     case gestures::Action::Kind::Type: return u"type"_s;
     case gestures::Action::Kind::Run: return u"run"_s;
+    case gestures::Action::Kind::Workflow: return u"workflow"_s;
     case gestures::Action::Kind::Invalid: return u"invalid"_s;
     }
     return u"nothing"_s;
@@ -130,6 +133,7 @@ QString actionIcon(const gestures::Action& action)
         return gestures::placeFor(action.target) ? u"ph:folder-open"_s : u"ph:arrow-square-out"_s;
     case gestures::Action::Kind::Type: return u"ph:text-t"_s;
     case gestures::Action::Kind::Run: return u"ph:terminal-window"_s;
+    case gestures::Action::Kind::Workflow: return u"ph:list"_s;
     case gestures::Action::Kind::Invalid: return u"ph:warning"_s;
     case gestures::Action::Kind::Builtin:
         switch (action.builtin) { // those of a category whose icon says little about them
