@@ -20,6 +20,7 @@ add_executable(WinShunGestures
     EditorHost.cpp EditorHost.h
     EditorStub.cpp EditorStub.h
     Engine.cpp Engine.h
+    PythonWorker.cpp PythonWorker.h
     Gesture.cpp Gesture.h
     ToastProtocol.h
     Look.h

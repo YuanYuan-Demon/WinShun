@@ -96,6 +96,11 @@ jobs:
           ctest --test-dir build/quickpanel-ci --output-on-failure --no-tests=error -R '^(tst_gestures|tst_gesturepad)$'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Test persistent Python worker protocol
+        run: |
+          python tests/test_quickpanel_python_worker.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Run interactive mouse hook tests (optional)
         if: github.event_name == 'workflow_dispatch' && inputs.interactive_tests
         run: |

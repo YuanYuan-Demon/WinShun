@@ -30,6 +30,7 @@
 #include "Gesture.h"
 #include "Look.h"
 #include "Selection.h"
+#include "PythonWorker.h"
 
 #include <windows.h>
 
@@ -184,6 +185,7 @@ private:
     void readWords(const Rule& rule, const Target& target);
     void noWords(POINT at, bool readable);
     void performBuiltin(Builtin builtin, const Target& target);
+    void showWorkflowResult(const WorkflowResult& result);
     void excludeProgram(const Target& target); // 这个程序里不用手势
     void textAction(Builtin builtin, const Target& target);
     void showQrCode(const Target& target);
@@ -290,6 +292,7 @@ private:
     SIZE m_capacity {};
     ULONG_PTR m_gdiplus = 0;
     Cards m_cards;
+    PythonWorker m_python;
     EdgeMark m_edgeMark;
     BlackScreen m_black;
     Brightness m_brightness; // after the windows it tells: gone before them

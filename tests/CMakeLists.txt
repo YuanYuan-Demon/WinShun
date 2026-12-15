@@ -2115,6 +2115,7 @@ qt_add_executable(tst_gestureclick tst_gestureclick.cpp)
 target_sources(tst_gestureclick PRIVATE ${PROJECT_SOURCE_DIR}/src/gestures-plugin/BlackScreen.cpp
     ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Brightness.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Cards.cpp
     ${PROJECT_SOURCE_DIR}/src/gestures-plugin/EdgeMark.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Engine.cpp
+    ${PROJECT_SOURCE_DIR}/src/gestures-plugin/PythonWorker.cpp
     ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Gesture.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/QrEncode.cpp
     ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Selection.cpp ${PROJECT_SOURCE_DIR}/src/capture/QrCode.cpp)
 target_include_directories(tst_gestureclick PRIVATE ${PROJECT_SOURCE_DIR}/src/gestures-plugin ${PROJECT_SOURCE_DIR}/src/plugins-sdk

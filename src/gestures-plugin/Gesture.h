@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -532,7 +533,9 @@ std::optional<std::vector<Workflow>> parseWorkflowLibrary(std::string_view json)
 std::string workflowLibraryJson(const std::vector<Workflow>& workflows);
 const Workflow* findWorkflow(const std::vector<Workflow>& workflows, std::wstring_view id);
 bool workflowUsesSelection(const Workflow& workflow);
-WorkflowResult evaluateWorkflow(const Workflow& workflow, std::wstring_view selection);
+using PythonStep = std::function<std::optional<std::wstring>(std::wstring_view code, std::wstring_view input, std::wstring& error)>;
+bool workflowUsesPython(const Workflow& workflow);
+WorkflowResult evaluateWorkflow(const Workflow& workflow, std::wstring_view selection, const PythonStep& python = {});
 
 struct Settings {
     std::vector<Rule> rules;

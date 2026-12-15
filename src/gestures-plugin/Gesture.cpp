@@ -1811,10 +1811,11 @@ std::optional<std::vector<Workflow>> parseWorkflowLibrary(std::string_view json)
             WorkflowStep s {step["type"].toString(), step["input"].toString(),
                 step["output"].toString(), winshun::wide(step["text"].toString())};
             const bool source = s.type == "selection" || s.type == "literal";
-            const bool transform = s.type == "trim" || s.type == "upper" || s.type == "lower" || s.type == "convertbase";
+            const bool transform = s.type == "trim" || s.type == "upper" || s.type == "lower" || s.type == "convertbase" || s.type == "python";
             const bool sink = s.type == "toast" || s.type == "copy";
             if ((!source && !transform && !sink) || (!source && !workflowIdentifier(s.input, 32))
-                || (!sink && !workflowIdentifier(s.output, 32)) || s.text.size() > 65536)
+                || (!sink && !workflowIdentifier(s.output, 32)) || s.text.size() > 65536
+                || (s.type == "python" && trimmed(s.text).empty()))
                 return std::nullopt;
             workflow.steps.push_back(std::move(s));
         }
@@ -1854,7 +1855,12 @@ bool workflowUsesSelection(const Workflow& workflow)
     return std::ranges::any_of(workflow.steps, [](const WorkflowStep& s) { return s.type == "selection"; });
 }
 
-WorkflowResult evaluateWorkflow(const Workflow& workflow, std::wstring_view selection)
+bool workflowUsesPython(const Workflow& workflow)
+{
+    return std::ranges::any_of(workflow.steps, [](const WorkflowStep& s) { return s.type == "python"; });
+}
+
+WorkflowResult evaluateWorkflow(const Workflow& workflow, std::wstring_view selection, const PythonStep& python)
 {
     std::map<std::string, std::wstring> variables;
     WorkflowResult result;
@@ -1895,6 +1901,16 @@ WorkflowResult evaluateWorkflow(const Workflow& workflow, std::wstring_view sele
             if (!converted)
                 return failed(i, L"Invalid integer or magnitude exceeds uint64");
             value = *converted;
+        } else if (s.type == "python") {
+            if (!python)
+                return failed(i, L"Python runtime is unavailable");
+            std::wstring error;
+            auto output = python(s.text, value, error);
+            if (!output)
+                return failed(i, error.empty() ? L"Python execution failed" : error);
+            if (output->size() > 65536)
+                return failed(i, L"Python result exceeds 65536 UTF-16 units");
+            value = std::move(*output);
         } else {
             return failed(i, L"Unknown component");
         }

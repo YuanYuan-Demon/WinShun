@@ -618,6 +618,7 @@ void Engine::stop()
         ::PostThreadMessageW(m_hookThreadId, WM_QUIT, 0, 0);
         m_hookThread.join();
     }
+    m_python.stop(); // join all script work before destroying the notification window
     if (m_windowThread.joinable()) {
         ::PostMessageW(m_window, WM_CLOSE, 0, 0);
         m_windowThread.join();
@@ -2242,22 +2243,13 @@ void Engine::perform(const Rule& rule, const Target& target)
         m_options.run(a.target, target.words, a.hidden, a.admin);
         break;
     case Action::Kind::Workflow: {
-        const auto result = evaluateWorkflow(*workflow, target.words);
-        if (!result.error.empty()) {
-            m_cards.toast(ToastKind::Info, result.error);
-            break;
+        if (!workflowUsesPython(*workflow)) {
+            showWorkflowResult(evaluateWorkflow(*workflow, target.words));
+        } else if (!m_python.submit(*workflow, target.words, [this](WorkflowResult result) {
+            post([this, result = std::move(result)] { showWorkflowResult(result); });
+        })) {
+            m_cards.toast(ToastKind::Info, settings->look.chinese ? L"已有 Python 动作正在执行" : L"A Python action is already running");
         }
-        // Evaluate everything before dispatching output effects. Clipboard host calls are asynchronous.
-        // Keep only the final clipboard value, so multiple copy components have deterministic results.
-        const WorkflowEffect* copy = nullptr;
-        for (const auto& effect : result.effects) {
-            if (effect.kind == WorkflowEffect::Kind::Toast)
-                m_cards.toast(ToastKind::Result, effect.text);
-            else
-                copy = &effect;
-        }
-        if (copy && m_options.copy)
-            m_options.copy(copy->text);
         break;
     }
     case Action::Kind::Type:
@@ -2269,6 +2261,23 @@ void Engine::perform(const Rule& rule, const Target& target)
         break;
     }
     ++m_performed;
+}
+
+void Engine::showWorkflowResult(const WorkflowResult& result)
+{
+    if (!result.error.empty()) {
+        m_cards.toast(ToastKind::Info, result.error.substr(0, 4096));
+        return;
+    }
+    const WorkflowEffect* copy = nullptr;
+    for (const auto& effect : result.effects) {
+        if (effect.kind == WorkflowEffect::Kind::Toast)
+            m_cards.toast(ToastKind::Result, effect.text);
+        else
+            copy = &effect;
+    }
+    if (copy && m_options.copy)
+        m_options.copy(copy->text);
 }
 
 void Engine::performBuiltin(Builtin builtin, const Target& target)

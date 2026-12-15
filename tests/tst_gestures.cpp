@@ -1596,6 +1596,32 @@ private slots:
         QVERIFY(!evaluateWorkflow(literal, L"").error.empty());
     }
 
+    void inlinePythonWorkflow()
+    {
+        const auto library = parseWorkflowLibrary(R"({"version":1,"actions":[{"id":"py","name":"Python","steps":[{"type":"literal","output":"source","text":"hello"},{"type":"python","input":"source","output":"result","text":"result = input_text.upper()\n"},{"type":"toast","input":"result"}]}]})");
+        QVERIFY(library);
+        QVERIFY(workflowUsesPython(library->front()));
+        QVERIFY(parseWorkflowLibrary(workflowLibraryJson(*library)) == library);
+        QVERIFY(!evaluateWorkflow(library->front(), L"").error.empty());
+        bool called = false;
+        const auto run = [&](std::wstring_view code, std::wstring_view input, std::wstring&) -> std::optional<std::wstring> {
+            called = code == L"result = input_text.upper()\n" && input == L"hello";
+            return L"HELLO";
+        };
+        const auto output = evaluateWorkflow(library->front(), L"", run);
+        QVERIFY(called);
+        QVERIFY(output.error.empty());
+        QCOMPARE(output.effects.size(), std::size_t(1));
+        QVERIFY(output.effects.front().text == L"HELLO");
+        const auto fail = [](std::wstring_view, std::wstring_view, std::wstring& error) -> std::optional<std::wstring> {
+            error = L"script error";
+            return std::nullopt;
+        };
+        const auto failure = evaluateWorkflow(library->front(), L"", fail);
+        QVERIFY(failure.error.find(L"script error") != std::wstring::npos);
+        QVERIFY(failure.effects.empty());
+    }
+
     void nativeBaseConversion()
     {
         const auto converted = convertBase(L"12345");

@@ -17,6 +17,7 @@ Column {
     property string workflowName: ""
     property var workflowSteps: []
     property string workflowError: ""
+    property int pythonStepIndex: -1
     readonly property var components: [
         { type: "selection", title: qsTr("获取选中文字") },
         { type: "literal", title: qsTr("文本常量") },
@@ -24,6 +25,7 @@ Column {
         { type: "upper", title: qsTr("转大写") },
         { type: "lower", title: qsTr("转小写") },
         { type: "convertbase", title: qsTr("进制转换") },
+        { type: "python", title: qsTr("执行 Python") },
         { type: "toast", title: qsTr("显示通知") },
         { type: "copy", title: qsTr("复制到剪贴板") }
     ]
@@ -47,7 +49,13 @@ Column {
             }
         }
         workflowSteps = workflowSteps.concat([{ type: type, input: source ? "" : input,
-            output: sink ? "" : type === "selection" ? "selection" : "result", text: "" }])
+            output: sink ? "" : type === "selection" ? "selection" : "result",
+            text: type === "python" ? "# input_text 是当前输入变量\nresult = input_text" : "" }])
+    }
+    function openPythonEditor(index) {
+        pythonCode.text = workflowSteps[index].text ?? ""
+        pythonStepIndex = index
+        pythonCode.forceActiveFocus()
     }
     function moveStep(index, offset) {
         const next = index + offset
@@ -61,6 +69,108 @@ Column {
     }
     property real dpr: Screen.devicePixelRatio
     property bool confirming: false // 恢复默认 asked once
+
+    Window {
+        id: pythonEditor
+        objectName: "quickPanelPythonEditor"
+        title: qsTr("Python 脚本编辑器")
+        transientParent: page.Window.window
+        modality: Qt.WindowModal
+        flags: Qt.Dialog
+        width: 760
+        height: 540
+        minimumWidth: 480
+        minimumHeight: 320
+        color: Theme.page
+        visible: page.pythonStepIndex >= 0
+        onClosing: page.pythonStepIndex = -1
+
+        Column {
+            anchors.fill: parent
+            anchors.margins: 16
+            spacing: 10
+            Text {
+                width: parent.width
+                text: qsTr("输入：input_text（字符串） · 输出：result（转换为字符串）")
+                color: Theme.text
+                font.pixelSize: Theme.fontBody
+                wrapMode: Text.Wrap
+            }
+            Text {
+                id: pythonHint
+                width: parent.width
+                text: qsTr("代码随动作保存。使用已安装的 Python 3，仅执行可信代码；脚本拥有当前用户权限。")
+                color: Theme.subtext
+                font.pixelSize: Theme.fontCaption
+                wrapMode: Text.Wrap
+            }
+            Rectangle {
+                width: parent.width
+                height: Math.max(120, parent.height - pythonHint.height - 90)
+                color: "transparent"
+                radius: Theme.controlRadius
+                border.color: Theme.subtext
+                clip: true
+                Flickable {
+                    id: codeScroll
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    contentWidth: Math.max(width, pythonCode.contentWidth + 16)
+                    contentHeight: Math.max(height, pythonCode.contentHeight + 16)
+                    boundsBehavior: Flickable.StopAtBounds
+                    clip: true
+                    TextEdit {
+                        id: pythonCode
+                        objectName: "quickPanelPythonCode"
+                        width: Math.max(codeScroll.width, contentWidth + 8)
+                        height: Math.max(codeScroll.height, contentHeight + 8)
+                        color: Theme.text
+                        font.family: "Consolas"
+                        font.pixelSize: 14
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.NoWrap
+                        selectByMouse: true
+                        persistentSelection: true
+                        Keys.onTabPressed: {
+                            if (selectedText.length)
+                                remove(selectionStart, selectionEnd)
+                            insert(cursorPosition, "    ")
+                        }
+                        onCursorRectangleChanged: {
+                            if (cursorRectangle.y < codeScroll.contentY)
+                                codeScroll.contentY = cursorRectangle.y
+                            else if (cursorRectangle.y + cursorRectangle.height > codeScroll.contentY + codeScroll.height)
+                                codeScroll.contentY = cursorRectangle.y + cursorRectangle.height - codeScroll.height
+                            if (cursorRectangle.x < codeScroll.contentX)
+                                codeScroll.contentX = cursorRectangle.x
+                            else if (cursorRectangle.x + cursorRectangle.width > codeScroll.contentX + codeScroll.width)
+                                codeScroll.contentX = cursorRectangle.x + cursorRectangle.width - codeScroll.width
+                        }
+                    }
+                }
+            }
+            Row {
+                spacing: 8
+                FlatButton {
+                    dpr: page.dpr
+                    text: qsTr("保存代码")
+                    highlighted: true
+                    enabled: pythonCode.text.trim().length > 0 && pythonCode.text.length <= 65536
+                    onClicked: {
+                        const index = page.pythonStepIndex
+                        if (index >= 0 && index < page.workflowSteps.length)
+                            page.workflowSteps[index].text = pythonCode.text
+                        page.pythonStepIndex = -1
+                    }
+                }
+                FlatButton {
+                    dpr: page.dpr
+                    text: qsTr("取消")
+                    onClicked: page.pythonStepIndex = -1
+                }
+            }
+        }
+    }
 
     readonly property int currentPage: -1
     readonly property int currentTab: 0
@@ -382,6 +492,13 @@ Column {
                                         onTextEdited: stepRow.modelData.output = text
                                     }
                                 }
+                            }
+                            FlatButton {
+                                visible: stepRow.modelData.type === "python"
+                                dpr: page.dpr
+                                glyph: "ph:code"
+                                text: qsTr("编辑 Python 代码…")
+                                onClicked: page.openPythonEditor(stepRow.index)
                             }
                             Rectangle {
                                 visible: stepRow.modelData.type === "literal"
