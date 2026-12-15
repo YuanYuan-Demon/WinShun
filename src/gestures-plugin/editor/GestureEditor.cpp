@@ -301,6 +301,73 @@ QString GestureEditor::quickPanelExample() const
     return QString::fromUtf8(QJsonDocument::fromJson(QByteArray::fromStdString(json)).toJson(QJsonDocument::Indented));
 }
 
+QVariantList GestureEditor::quickPanelSlots() const
+{
+    const auto rules = gestures::quickPanelButtons(m_quickPanelRules.toStdString());
+    QVariantList slotsList;
+    for (int slot = 1; slot <= gestures::kMaxBarButtons; ++slot) {
+        const auto on = gestures::barTrigger(slot);
+        const auto it = std::ranges::find_if(rules, [&](const gestures::Rule& rule) { return rule.on == on; });
+        QVariantMap item {{u"slot"_s, slot}, {u"kind"_s, u"none"_s}, {u"id"_s, QString()},
+            {u"name"_s, QString()}, {u"title"_s, QString()}, {u"icon"_s, u"ph:plus"_s}, {u"flags"_s, QString()}};
+        if (it != rules.end()) {
+            const auto& action = it->action;
+            QStringList flags;
+            if (action.hidden) flags << u"hidden"_s;
+            if (action.admin) flags << u"admin"_s;
+            item[u"kind"_s] = kindName(action.kind);
+            item[u"id"_s] = action.kind == gestures::Action::Kind::Builtin
+                ? QString::fromLatin1(gestures::info(action.builtin).id)
+                : qstr(action.kind == gestures::Action::Kind::Type ? action.target : action.text);
+            item[u"name"_s] = qstr(it->name);
+            item[u"title"_s] = qstr(gestures::ruleTitle(*it, m_chinese));
+            item[u"icon"_s] = actionIcon(action);
+            item[u"flags"_s] = flags.join(u' ');
+        }
+        slotsList.append(item);
+    }
+    return slotsList;
+}
+
+void GestureEditor::setQuickPanelAction(int slot, const QString& kind, const QString& value, const QString& name)
+{
+    if (slot < 1 || slot > gestures::kMaxBarButtons)
+        return;
+    auto parsed = m_quickPanelRules.isEmpty()
+        ? std::optional<std::vector<gestures::Rule>>(gestures::defaultQuickPanelRules())
+        : gestures::parseRules(m_quickPanelRules.toStdString());
+    if (!parsed)
+        return; // don't overwrite an invalid hand-edited document
+    auto action = makeAction(kind, value);
+    if (action.kind == gestures::Action::Kind::Invalid)
+        return;
+    const auto on = gestures::barTrigger(slot);
+    std::erase_if(*parsed, [&](const gestures::Rule& rule) { return rule.on == on; });
+    if (action.kind != gestures::Action::Kind::Nothing) {
+        gestures::Rule rule;
+        rule.on = on;
+        rule.action = std::move(action);
+        rule.name = gestures::cleanName(wstr(name));
+        parsed->push_back(std::move(rule));
+    }
+    setQuickPanelRules(QString::fromUtf8(QJsonDocument::fromJson(
+        QByteArray::fromStdString(gestures::rulesJson(*parsed))).toJson(QJsonDocument::Indented)));
+}
+
+void GestureEditor::renameQuickPanelAction(int slot, const QString& name)
+{
+    const auto list = quickPanelSlots();
+    if (slot < 1 || slot > list.size())
+        return;
+    const auto item = list[slot - 1].toMap();
+    const auto kind = item.value(u"kind"_s).toString();
+    if (kind == u"none"_s)
+        return;
+    const auto flags = item.value(u"flags"_s).toString();
+    setQuickPanelAction(slot, kind + (flags.isEmpty() ? QString() : u" "_s + flags),
+        item.value(u"id"_s).toString(), name);
+}
+
 void GestureEditor::setBarOnly(bool on)
 {
     if (m_barOnly == on)

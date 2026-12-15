@@ -219,6 +219,7 @@ Window {
         id: generalPage
         GeneralPage {
             editor: window.editor
+            actionPicker: actionPicker
             programPicker: programPicker
             dpr: window.dpr
         }

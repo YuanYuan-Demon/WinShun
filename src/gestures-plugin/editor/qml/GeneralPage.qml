@@ -10,6 +10,8 @@ Column {
 
     required property GestureEditor editor
     required property ProgramPicker programPicker
+    required property ActionPicker actionPicker
+    property bool showAdvancedQuickPanel: false
     property real dpr: Screen.devicePixelRatio
     property bool confirming: false // 恢复默认 asked once
 
@@ -71,12 +73,54 @@ Column {
         SettingRow {
             shown: page.editor.quickPanel
             title: qsTr("快捷面板动作")
-            description: qsTr("独立 JSON 配置，bar:1 至 bar:8 按顺序排列；留空使用默认动作。支持 do、keys、open、type、run 和 name。无有效动作时不拦截长按右键。")
+            description: qsTr("点击槽位即可选择或修改动作。支持内置进制转换、快捷键、打开文件和运行命令。高级 JSON 配置仍可使用。")
 
             body: Column {
                 width: parent.width
                 spacing: 8
+                Repeater {
+                    model: {
+                        // Observe the saved JSON and language so the slots update after edits.
+                        const saved = page.editor.quickPanelRules
+                        const chinese = page.editor.chinese
+                        return page.editor.quickPanelSlots()
+                    }
+                    delegate: Row {
+                        id: slotRow
+                        required property var modelData
+                        width: parent.width
+                        spacing: 8
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: String(slotRow.modelData.slot)
+                            color: Theme.subtext
+                            font.pixelSize: Theme.fontBody
+                            width: 18
+                        }
+                        ActionButton {
+                            id: slotButton
+                            width: Math.max(120, slotRow.width - 30)
+                            dpr: page.dpr
+                            icon: slotRow.modelData.icon
+                            unset: slotRow.modelData.kind === "none"
+                            text: unset ? qsTr("选择动作") : slotRow.modelData.title
+                            open: page.actionPicker.open && page.actionPicker.anchor === slotButton
+                            onClicked: {
+                                const slot = slotRow.modelData.slot
+                                page.actionPicker.ask(slotButton, slotRow.modelData,
+                                    (kind, value, name) => page.editor.setQuickPanelAction(slot, kind, value, name),
+                                    () => {}, (name) => page.editor.renameQuickPanelAction(slot, name))
+                            }
+                        }
+                    }
+                }
+                FlatButton {
+                    dpr: page.dpr
+                    text: page.showAdvancedQuickPanel ? qsTr("隐藏高级 JSON") : qsTr("高级 JSON")
+                    onClicked: page.showAdvancedQuickPanel = !page.showAdvancedQuickPanel
+                }
                 SettingTextArea {
+                    visible: page.showAdvancedQuickPanel
                     width: parent.width
                     dpr: page.dpr
                     value: page.editor.quickPanelRules
@@ -88,6 +132,7 @@ Column {
                 }
                 FlatButton {
                     dpr: page.dpr
+                    visible: page.showAdvancedQuickPanel
                     text: qsTr("填入默认动作示例")
                     onClicked: page.editor.quickPanelRules = page.editor.quickPanelExample
                 }

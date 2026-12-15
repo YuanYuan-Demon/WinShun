@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <numbers>
+#include <limits>
 #include <span>
 #include <utility>
 
@@ -67,6 +68,7 @@ const std::vector<BuiltinInfo> kBuiltins = {
     {Builtin::FindInWinShun, "findwinshun", Category::Text, L"用 Win顺 搜", L"Find with WinShun"},
     {Builtin::Translate, "translate", Category::Text, L"翻译", L"Translate"},
     {Builtin::QrCode, "qrcode", Category::Text, L"生成二维码", L"Show a QR code"},
+    {Builtin::ConvertBase, "convertbase", Category::Text, L"进制转换", L"Base conversion"},
     {Builtin::Search, "search", Category::WinShun, L"Win顺 搜索框", L"WinShun search"},
     {Builtin::Screenshot, "screenshot", Category::WinShun, L"截图", L"Screenshot"},
     {Builtin::PinPicture, "pin", Category::WinShun, L"贴图", L"Pin a picture"},
@@ -591,7 +593,65 @@ const wchar_t* categoryTitle(Category category, bool chinese)
 bool takesSelection(Builtin builtin)
 {
     return builtin == Builtin::WebSearch || builtin == Builtin::FindInWinShun || builtin == Builtin::Translate
-        || builtin == Builtin::QrCode;
+        || builtin == Builtin::QrCode || builtin == Builtin::ConvertBase;
+}
+
+std::optional<std::wstring> convertBase(std::wstring_view text)
+{
+    const std::wstring input = trimmed(text);
+    if (input.empty() || input.size() > 256)
+        return std::nullopt;
+    std::size_t pos = 0;
+    const bool negative = input[pos] == L'-';
+    if (negative || input[pos] == L'+')
+        ++pos;
+    unsigned base = 10;
+    if (pos + 2 <= input.size() && input[pos] == L'0') {
+        switch (input[pos + 1]) {
+        case L'b': case L'B': base = 2; break;
+        case L'o': case L'O': base = 8; break;
+        case L'x': case L'X': base = 16; break;
+        default: break;
+        }
+        if (base != 10)
+            pos += 2;
+    }
+    std::uint64_t value = 0;
+    bool digitSeen = false;
+    bool separator = false;
+    for (; pos < input.size(); ++pos) {
+        const wchar_t c = input[pos];
+        if (c == L'_' || (c == L',' && base == 10)) {
+            if (!digitSeen || separator)
+                return std::nullopt;
+            separator = true;
+            continue;
+        }
+        unsigned digit = 16;
+        if (c >= L'0' && c <= L'9') digit = static_cast<unsigned>(c - L'0');
+        else if (c >= L'a' && c <= L'f') digit = static_cast<unsigned>(c - L'a') + 10;
+        else if (c >= L'A' && c <= L'F') digit = static_cast<unsigned>(c - L'A') + 10;
+        if (digit >= base || value > ((std::numeric_limits<std::uint64_t>::max)() - digit) / base)
+            return std::nullopt;
+        value = value * base + digit;
+        digitSeen = true;
+        separator = false;
+    }
+    if (!digitSeen || separator)
+        return std::nullopt;
+    const std::wstring sign = negative && value != 0 ? L"-" : L"";
+    const auto digits = [value](unsigned radix) {
+        constexpr wchar_t alphabet[] = L"0123456789ABCDEF";
+        std::wstring out;
+        auto n = value;
+        do {
+            out += alphabet[n % radix];
+            n /= radix;
+        } while (n != 0);
+        std::ranges::reverse(out);
+        return out;
+    };
+    return L"BIN  " + sign + digits(2) + L"\nDEC  " + sign + digits(10) + L"\nHEX  " + sign + digits(16);
 }
 
 const char* screenshotItem(Builtin builtin)

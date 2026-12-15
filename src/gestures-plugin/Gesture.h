@@ -141,6 +141,7 @@ enum class Builtin {
     // 系统
     Mute, VolumeUp, VolumeDown, BrightnessUp, BrightnessDown, PlayPause, NextTrack, PrevTrack, Lock, ScreenOff, Sleep, Shutdown, Restart,
     SignOut,
+    ConvertBase,
 };
 
 enum class Category { Page, Tabs, Window, Text, WinShun, System };
@@ -160,6 +161,8 @@ const wchar_t* categoryTitle(Category category, bool chinese);
 
 // Done on the words selected where the gesture is drawn.
 bool takesSelection(Builtin builtin);
+// Decimal or explicitly prefixed binary/octal/hex; signed 64-bit magnitude.
+std::optional<std::wstring> convertBase(std::wstring_view text);
 // Asked first, with a few seconds to change one's mind: 关机 重启 注销 睡眠.
 bool asksFirst(Builtin builtin);
 // Done by the screenshot plugin: the id its `cap` list has for it ("start",

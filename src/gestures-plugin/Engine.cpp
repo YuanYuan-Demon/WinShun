@@ -239,6 +239,7 @@ BarButton barButton(const Rule& rule, bool chinese)
         case Builtin::Search: set(BarIcon::Search); break;
         case Builtin::Translate: set(BarIcon::Translate); break;
         case Builtin::QrCode: set(BarIcon::QrCode, L"二维码", L"QR code"); break;
+        case Builtin::ConvertBase: set(BarIcon::Other); break;
         default: break;
         }
         break;
@@ -2314,6 +2315,14 @@ void Engine::performBuiltin(Builtin builtin, const Target& target)
         textAction(builtin, target);
         break;
     case Builtin::QrCode: showQrCode(target); break;
+    case Builtin::ConvertBase: {
+        const auto result = convertBase(target.words);
+        if (result)
+            m_cards.toast(ToastKind::Result, *result);
+        else
+            m_cards.toast(ToastKind::Info, zh ? L"请输入有效整数（绝对值不超过 64 位无符号整数）" : L"Invalid integer or magnitude exceeds uint64");
+        break;
+    }
     case Builtin::Search: m_options.showSearch(); break;
     case Builtin::Screenshot:
     case Builtin::PinPicture:

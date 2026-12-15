@@ -70,6 +70,9 @@ public:
     QString quickPanelRules() const { return m_quickPanelRules; }
     void setQuickPanelRules(const QString& text);
     QString quickPanelExample() const;
+    Q_INVOKABLE QVariantList quickPanelSlots() const;
+    Q_INVOKABLE void setQuickPanelAction(int slot, const QString& kind, const QString& value, const QString& name);
+    Q_INVOKABLE void renameQuickPanelAction(int slot, const QString& name);
     void setBar(bool on); // turned on with no buttons yet, it gets the usual four
     // A new button at the end, its row: kept once it is given an action (discardProvisional
     // otherwise). -1 when the bar is full.

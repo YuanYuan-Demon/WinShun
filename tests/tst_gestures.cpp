@@ -1564,6 +1564,28 @@ private slots:
         QVERIFY(!activeSettings(settings).quickPanel);
     }
 
+    void nativeBaseConversion()
+    {
+        const auto converted = convertBase(L"12345");
+        QVERIFY(converted);
+        QVERIFY(*converted == L"BIN  11000000111001\nDEC  12345\nHEX  3039");
+        QVERIFY(convertBase(L"-0xFF") == convertBase(L"-255"));
+        QVERIFY(convertBase(L"0b1010") == convertBase(L"10"));
+        QVERIFY(convertBase(L"0o12") == convertBase(L"10"));
+        QVERIFY(convertBase(L"0") == convertBase(L"-0"));
+        QVERIFY(convertBase(L"18446744073709551615"));
+        QVERIFY(!convertBase(L"18446744073709551616"));
+        QVERIFY(!convertBase(L"1.5"));
+        QVERIFY(!convertBase(L"0b102"));
+        QVERIFY(!convertBase(L"0x"));
+        QVERIFY(!convertBase(L"1__2"));
+        QVERIFY(!convertBase(L""));
+        const auto rules = quickPanelButtons(R"({"rules":[{"on":"bar:1","do":"convertbase"}]})");
+        QCOMPARE(rules.size(), std::size_t(1));
+        QVERIFY(rules.front().action.builtin == Builtin::ConvertBase);
+        QVERIFY(needsWords(rules.front().action));
+    }
+
     void toastProtocolValidatesMessages()
     {
         const std::wstring text = L"BIN: 101\nDEC: 5\nHEX: 5";
