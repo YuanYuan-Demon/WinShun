@@ -61,8 +61,9 @@ def show_toast(text: str, kind: str = "result", duration: int = 5000) -> None:
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     user32.FindWindowW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR)
     user32.FindWindowW.restype = wintypes.HWND
-    user32.GetConsoleWindow.restype = wintypes.HWND
-    user32.GetForegroundWindow.restype = wintypes.HWND
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetConsoleWindow.argtypes = ()
+    kernel32.GetConsoleWindow.restype = wintypes.HWND
     user32.SendMessageTimeoutW.argtypes = (
         wintypes.HWND,
         wintypes.UINT,
@@ -77,7 +78,8 @@ def show_toast(text: str, kind: str = "result", duration: int = 5000) -> None:
     hwnd = user32.FindWindowW(_WINDOW_CLASS, None)
     if not hwnd:
         raise RuntimeError("WinShun 鼠标手势插件未运行，或尚未启用")
-    sender = user32.GetConsoleWindow() or user32.GetForegroundWindow() or 0
+    # Hidden scripts may have no console window. The receiver does not use wParam.
+    sender = kernel32.GetConsoleWindow() or 0
 
     header = _ToastHeader(1, kinds[kind], int(duration), text_chars)
     payload_size = ctypes.sizeof(header) + len(encoded) + 2
