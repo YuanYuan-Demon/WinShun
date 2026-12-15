@@ -12,12 +12,31 @@ import traceback
 
 MAX_WIRE = 2 * 1024 * 1024
 MAX_TEXT = 65536
+MAX_LOG = 8192
 
 
 class LimitedText(io.TextIOBase):
-    """Discard script stdout/stderr rather than corrupting the transport."""
+    """Capture a bounded stream without letting prints corrupt the protocol."""
+    def __init__(self):
+        super().__init__()
+        self._buffer = io.StringIO()
+        self._count = 0
+        self._truncated = False
+
     def write(self, text):
+        if not isinstance(text, str):
+            raise TypeError("write() argument must be str")
+        room = MAX_LOG - self._count
+        if room > 0:
+            part = text[:room]
+            self._buffer.write(part)
+            self._count += len(part)
+        if len(text) > room:
+            self._truncated = True
         return len(text)
+
+    def value(self):
+        return self._buffer.getvalue() + ("\n[output truncated]" if self._truncated else "")
 
 
 @functools.lru_cache(maxsize=64)
@@ -33,18 +52,25 @@ def execute(request):
         raise ValueError("input or code too long")
     scope = {"__name__": "__quickpanel__", "input_text": value}
     stdin = sys.stdin
+    stdout, stderr = LimitedText(), LimitedText()
     try:
         sys.stdin = io.StringIO("")
-        with contextlib.redirect_stdout(LimitedText()), contextlib.redirect_stderr(LimitedText()):
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             exec(compile_code(code), scope)
             if "result" not in scope:
                 raise ValueError("Assign the output to result")
             output = str(scope["result"])
+            if len(output.encode("utf-16-le")) // 2 > MAX_TEXT:
+                raise ValueError("result exceeds 65536 UTF-16 units")
+        response = {"ok": True, "result": output}
+    except BaseException as exc:
+        detail = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__, limit=6))
+        response = {"ok": False, "error": detail[-4096:]}
     finally:
         sys.stdin = stdin
-    if len(output.encode("utf-16-le")) // 2 > MAX_TEXT:
-        raise ValueError("result exceeds 65536 UTF-16 units")
-    return {"ok": True, "result": output}
+    response["stdout"] = stdout.value()
+    response["stderr"] = stderr.value()
+    return response
 
 
 def main():

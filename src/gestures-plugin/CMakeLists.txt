@@ -84,6 +84,7 @@ qt_add_library(WinShunGesturesEditor SHARED
     editor/EditorMain.cpp
     editor/EditorLink.cpp editor/EditorLink.h
     editor/GestureEditor.cpp editor/GestureEditor.h
+    PythonWorker.cpp PythonWorker.h
     editor/PadReader.cpp editor/PadReader.h
     editor/RuleModels.cpp editor/RuleModels.h
     Gesture.cpp Gesture.h

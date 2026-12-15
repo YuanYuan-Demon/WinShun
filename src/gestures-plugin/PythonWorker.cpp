@@ -87,7 +87,7 @@ class Process {
 public:
     explicit Process(const std::atomic_bool& stopping) : m_stopping(stopping) {}
     ~Process() { close(); }
-    std::optional<std::wstring> execute(std::wstring_view code, std::wstring_view input, std::wstring& error)
+    std::optional<std::wstring> execute(std::wstring_view code, std::wstring_view input, std::wstring& error, std::wstring& log)
     {
         if (m_stopping) { error = L"Python runtime stopped"; return std::nullopt; }
         if (!m_job && !start(error))
@@ -135,6 +135,18 @@ public:
             const auto json = winshun::Json::parse(response.substr(0, newline));
             if (!json || !json->isObject() || !(*json)["ok"].isBool())
                 return fail(error, L"Invalid Python response");
+            const auto appendLog = [&](const char* key, const wchar_t* label) {
+                const auto value = winshun::wide((*json)[key].toString());
+                if (value.empty() || log.size() >= 32768)
+                    return;
+                if (!log.empty()) log += L"\n";
+                log += label;
+                log += value;
+                if (log.size() > 32768)
+                    log.resize(32768);
+            };
+            appendLog("stdout", L"[stdout]\n");
+            appendLog("stderr", L"[stderr]\n");
             if (!(*json)["ok"].toBool()) {
                 error = winshun::wide((*json)["error"].toString());
                 if (error.empty()) error = L"Python execution failed";
@@ -270,20 +282,22 @@ void PythonWorker::loop()
             m_request.reset();
         }
         WorkflowResult result;
+        std::wstring log;
         try {
             result = evaluateWorkflow(request->workflow, request->selection,
                 [&](std::wstring_view code, std::wstring_view input, std::wstring& error) {
-                    return process.execute(code, input, error);
+                    return process.execute(code, input, error, log);
                 });
         } catch (...) {
             result.error = L"Python workflow runtime error";
         }
-        if (!m_stopping && request->done)
-            request->done(std::move(result));
+        result.log = std::move(log);
         {
             const std::lock_guard lock(m_mutex);
             m_busy = false;
         }
+        if (!m_stopping && request->done)
+            request->done(std::move(result));
     }
 }
 

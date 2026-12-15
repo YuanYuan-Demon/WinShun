@@ -229,6 +229,21 @@ private slots:
     // its lines did not. The test above names the settings it knows; this one
     // takes every writable property of the editor, so a setting added later and
     // left out of the list fails here without anyone remembering to add it.
+    void pythonPreviewRejectsInvalidInput()
+    {
+        ws::gestureseditor::GestureEditor editor;
+        QSignalSpy changed(&editor, &ws::gestureseditor::GestureEditor::pythonPreviewChanged);
+        editor.runPythonPreview(u"   "_s, u"sample"_s);
+        QVERIFY(!editor.pythonPreviewBusy());
+        QVERIFY(!editor.pythonPreview().value(u"error"_s).toString().isEmpty());
+        QCOMPARE(changed.count(), 1);
+        editor.clearPythonPreview();
+        QVERIFY(editor.pythonPreview().isEmpty());
+        editor.runPythonPreview(u"result = input_text"_s, QString(65537, u'x'));
+        QVERIFY(!editor.pythonPreviewBusy());
+        QVERIFY(!editor.pythonPreview().value(u"error"_s).toString().isEmpty());
+    }
+
     void everyWritableSettingOfTheWindowIsKept()
     {
         using ws::gestureseditor::GestureEditor;

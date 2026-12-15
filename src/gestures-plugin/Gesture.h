@@ -528,6 +528,7 @@ struct WorkflowEffect {
 struct WorkflowResult {
     std::wstring error;
     std::vector<WorkflowEffect> effects;
+    std::wstring log {};
 };
 std::optional<std::vector<Workflow>> parseWorkflowLibrary(std::string_view json);
 std::string workflowLibraryJson(const std::vector<Workflow>& workflows);

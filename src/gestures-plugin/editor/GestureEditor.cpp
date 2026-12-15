@@ -5,6 +5,11 @@
 #include <QJsonDocument>
 #include <QWindow>
 #include <QUuid>
+#include <QQuickTextDocument>
+#include <QRegularExpression>
+#include <QSyntaxHighlighter>
+#include <QTextDocument>
+#include <chrono>
 
 #include <windows.h>
 #include <dwmapi.h>
@@ -150,6 +155,39 @@ BOOL CALLBACK collectWindow(HWND window, LPARAM parameter)
     return TRUE;
 }
 
+// Lightweight lexical highlighting; not a full Python parser.
+class PythonHighlighter final : public QSyntaxHighlighter {
+public:
+    PythonHighlighter(QTextDocument* document, bool dark)
+        : QSyntaxHighlighter(document)
+    {
+        m_keyword.setForeground(QColor(dark ? "#C586C0" : "#7C3AED"));
+        m_keyword.setFontWeight(QFont::DemiBold);
+        m_string.setForeground(QColor(dark ? "#CE9178" : "#A04414"));
+        m_comment.setForeground(QColor(dark ? "#6A9955" : "#42722B"));
+        m_number.setForeground(QColor(dark ? "#B5CEA8" : "#096B79"));
+    }
+
+protected:
+    void highlightBlock(const QString& text) override
+    {
+        static const QRegularExpression tokens(QString::fromLatin1(
+            R"PY(#[^\n]*|[rRuUbBfF]{0,2}(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield|match|case)\b|\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(?:\.[0-9_]+)?)\b)PY"));
+        auto matches = tokens.globalMatch(text);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            const auto value = match.capturedView();
+            const auto& format = value.startsWith(u'#') ? m_comment
+                : value.contains(u'"') || value.contains(u'\'') ? m_string
+                : !value.empty() && value.front().isDigit() ? m_number : m_keyword;
+            setFormat(static_cast<int>(match.capturedStart()), static_cast<int>(match.capturedLength()), format);
+        }
+    }
+
+private:
+    QTextCharFormat m_keyword, m_string, m_comment, m_number;
+};
+
 } // namespace
 
 GestureEditor::GestureEditor(QObject* parent)
@@ -163,6 +201,63 @@ GestureEditor::GestureEditor(QObject* parent)
     m_rules.setRules(gestures::defaultRules());
     m_rules.setButtons(m_buttons);
     rebuildPrograms();
+}
+
+GestureEditor::~GestureEditor()
+{
+    m_previewWorker.stop();
+}
+
+void GestureEditor::highlightPython(QObject* quickDocument, const QColor& background)
+{
+    auto* quick = qobject_cast<QQuickTextDocument*>(quickDocument);
+    auto* doc = quick ? quick->textDocument() : nullptr;
+    if (doc && !doc->findChild<QSyntaxHighlighter*>())
+        new PythonHighlighter(doc, background.lightness() < 128);
+}
+
+void GestureEditor::clearPythonPreview()
+{
+    if (m_pythonPreviewBusy)
+        return;
+    m_pythonPreview.clear();
+    emit pythonPreviewChanged();
+}
+
+void GestureEditor::runPythonPreview(const QString& code, const QString& input)
+{
+    if (m_pythonPreviewBusy)
+        return;
+    m_pythonPreview.clear();
+    if (code.trimmed().isEmpty() || code.size() > 65536 || input.size() > 65536) {
+        m_pythonPreview.insert(u"error"_s, Text::tr("代码不能为空，代码和测试输入最多 65536 字符"));
+        emit pythonPreviewChanged();
+        return;
+    }
+    // A separate worker for the editor, so testing never queues a real action or applies its effects.
+    // Only the explicitly selected Python step is executed.
+    gestures::Workflow workflow {"preview", L"Preview", {
+        {"literal", "", "input", wstr(input)},
+        {"python", "input", "output", wstr(code)},
+        {"copy", "output", "", L""}
+    }};
+    const auto start = std::chrono::steady_clock::now();
+    m_pythonPreviewBusy = true;
+    if (!m_previewWorker.submit(std::move(workflow), L"", [this, start](gestures::WorkflowResult result) {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+        QMetaObject::invokeMethod(this, [this, result = std::move(result), elapsed] {
+            m_pythonPreview = {{u"ok"_s, result.error.empty()}, {u"error"_s, qstr(result.error)},
+                {u"log"_s, qstr(result.log)}, {u"elapsedMs"_s, static_cast<qint64>(elapsed)}};
+            if (result.error.empty() && !result.effects.empty())
+                m_pythonPreview.insert(u"result"_s, qstr(result.effects.back().text));
+            m_pythonPreviewBusy = false;
+            emit pythonPreviewChanged();
+        }, Qt::QueuedConnection);
+    })) {
+        m_pythonPreviewBusy = false;
+        m_pythonPreview.insert(u"error"_s, Text::tr("Python 测试执行器不可用"));
+    }
+    emit pythonPreviewChanged();
 }
 
 QStringList GestureEditor::buttons() const

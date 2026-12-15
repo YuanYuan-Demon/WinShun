@@ -6,6 +6,9 @@
 #pragma once
 
 #include "RuleModels.h"
+#include "PythonWorker.h"
+
+#include <QColor>
 
 #include <QJsonObject>
 #include <QObject>
@@ -37,6 +40,8 @@ class GestureEditor : public QObject {
     Q_PROPERTY(QString quickPanelRules READ quickPanelRules WRITE setQuickPanelRules NOTIFY quickPanelRulesChanged)
     Q_PROPERTY(QString quickPanelExample READ quickPanelExample CONSTANT)
     Q_PROPERTY(QString actionLibrary READ actionLibrary NOTIFY actionLibraryChanged)
+    Q_PROPERTY(bool pythonPreviewBusy READ pythonPreviewBusy NOTIFY pythonPreviewChanged)
+    Q_PROPERTY(QVariantMap pythonPreview READ pythonPreview NOTIFY pythonPreviewChanged)
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
     Q_PROPERTY(int brightnessStep READ brightnessStep WRITE setBrightnessStep NOTIFY brightnessStepChanged)
     // The corners and edges work in the programs left alone too (GitHub #651).
@@ -57,6 +62,7 @@ class GestureEditor : public QObject {
 
 public:
     explicit GestureEditor(QObject* parent = nullptr);
+    ~GestureEditor() override;
 
     RulesModel* rules() { return &m_rules; }
     bool chinese() const { return m_chinese; }
@@ -72,6 +78,11 @@ public:
     void setQuickPanelRules(const QString& text);
     QString quickPanelExample() const;
     QString actionLibrary() const { return m_actionLibrary; }
+    bool pythonPreviewBusy() const { return m_pythonPreviewBusy; }
+    QVariantMap pythonPreview() const { return m_pythonPreview; }
+    Q_INVOKABLE void runPythonPreview(const QString& code, const QString& input);
+    Q_INVOKABLE void clearPythonPreview();
+    Q_INVOKABLE void highlightPython(QObject* quickDocument, const QColor& background);
     Q_INVOKABLE QVariantList workflowItems() const;
     Q_INVOKABLE QString saveWorkflow(const QString& id, const QString& name, const QVariantList& steps);
     Q_INVOKABLE QString deleteWorkflow(const QString& id);
@@ -162,6 +173,7 @@ signals:
     void quickPanelChanged();
     void quickPanelRulesChanged();
     void actionLibraryChanged();
+    void pythonPreviewChanged();
     void categoriesChanged();
     void pausedChanged();
     void brightnessStepChanged();
@@ -243,6 +255,9 @@ private:
     QString m_heardBrightnessStep;
     QString m_heardCornersInExcluded;
     QString m_heardCornerDelay;
+    bool m_pythonPreviewBusy = false;
+    QVariantMap m_pythonPreview;
+    gestures::PythonWorker m_previewWorker; // joined before QObject destruction
 };
 
 } // namespace ws::gestureseditor

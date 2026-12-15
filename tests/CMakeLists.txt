@@ -2134,6 +2134,7 @@ set_tests_properties(tst_gestureclick PROPERTIES
 # and every setting it saves is one the plugin passes on to Win顺.
 qt_add_executable(tst_gesturepad tst_gesturepad.cpp
     ${PROJECT_SOURCE_DIR}/src/gestures-plugin/editor/GestureEditor.cpp
+    ${PROJECT_SOURCE_DIR}/src/gestures-plugin/PythonWorker.cpp
     ${PROJECT_SOURCE_DIR}/src/gestures-plugin/editor/RuleModels.cpp
     ${PROJECT_SOURCE_DIR}/src/gestures-plugin/editor/PadReader.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Gesture.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/ShellDialogs.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/DragOut.cpp) # GestureEditor's file picker

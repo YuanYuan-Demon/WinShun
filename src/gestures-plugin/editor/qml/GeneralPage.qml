@@ -54,7 +54,9 @@ Column {
     }
     function openPythonEditor(index) {
         pythonCode.text = workflowSteps[index].text ?? ""
+        editor.clearPythonPreview()
         pythonStepIndex = index
+        editor.highlightPython(pythonCode.textDocument, Theme.page)
         pythonCode.forceActiveFocus()
     }
     function moveStep(index, offset) {
@@ -77,10 +79,10 @@ Column {
         transientParent: page.Window.window
         modality: Qt.WindowModal
         flags: Qt.Dialog
-        width: 760
-        height: 540
-        minimumWidth: 480
-        minimumHeight: 320
+        width: 820
+        height: 740
+        minimumWidth: 550
+        minimumHeight: 620
         color: Theme.page
         visible: page.pythonStepIndex >= 0
         onClosing: page.pythonStepIndex = -1
@@ -90,6 +92,7 @@ Column {
             anchors.margins: 16
             spacing: 10
             Text {
+                id: pythonIntro
                 width: parent.width
                 text: qsTr("输入：input_text（字符串） · 输出：result（转换为字符串）")
                 color: Theme.text
@@ -106,7 +109,7 @@ Column {
             }
             Rectangle {
                 width: parent.width
-                height: Math.max(120, parent.height - pythonHint.height - 90)
+                height: Math.max(120, parent.height - pythonIntro.height - pythonHint.height - pythonTest.height - editorButtons.height - 40)
                 color: "transparent"
                 radius: Theme.controlRadius
                 border.color: Theme.subtext
@@ -136,6 +139,15 @@ Column {
                                 remove(selectionStart, selectionEnd)
                             insert(cursorPosition, "    ")
                         }
+                        Keys.onReturnPressed: {
+                            if (selectedText.length)
+                                remove(selectionStart, selectionEnd)
+                            const before = text.substring(0, cursorPosition)
+                            const line = before.substring(before.lastIndexOf("\n") + 1)
+                            const indent = (line.match(/^[ \t]*/) ?? [""])[0]
+                            insert(cursorPosition, "\n" + indent + (line.trim().endsWith(":") ? "    " : ""))
+                        }
+                        Keys.onEnterPressed: event => { insert(cursorPosition, "\n"); event.accepted = true }
                         onCursorRectangleChanged: {
                             if (cursorRectangle.y < codeScroll.contentY)
                                 codeScroll.contentY = cursorRectangle.y
@@ -149,8 +161,115 @@ Column {
                     }
                 }
             }
+            Column {
+                id: pythonTest
+                width: parent.width
+                spacing: 6
+                Row {
+                    width: parent.width
+                    spacing: 10
+                    Text {
+                        text: qsTr("测试输入（input_text）")
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.text
+                        font.pixelSize: Theme.fontBody
+                    }
+                    FlatButton {
+                        objectName: "quickPanelPythonTest"
+                        dpr: page.dpr
+                        text: page.editor.pythonPreviewBusy ? qsTr("运行中…") : qsTr("运行测试")
+                        glyph: "ph:play"
+                        enabled: !page.editor.pythonPreviewBusy && pythonCode.text.trim().length > 0
+                        onClicked: page.editor.runPythonPreview(pythonCode.text, pythonTestInput.text)
+                    }
+                }
+                Rectangle {
+                    width: parent.width
+                    height: 54
+                    radius: Theme.controlRadius
+                    border.color: Theme.subtext
+                    color: "transparent"
+                    clip: true
+                    Flickable {
+                        anchors.fill: parent
+                        anchors.margins: 6
+                        contentWidth: width
+                        contentHeight: Math.max(height, pythonTestInput.contentHeight)
+                        clip: true
+                        TextEdit {
+                            id: pythonTestInput
+                            objectName: "quickPanelPythonTestInput"
+                            width: parent.width
+                            height: Math.max(contentHeight, 42)
+                            text: "12345"
+                            color: Theme.text
+                            wrapMode: TextEdit.Wrap
+                            textFormat: TextEdit.PlainText
+                            selectByMouse: true
+                            font.family: "Consolas"
+                            font.pixelSize: 13
+                        }
+                    }
+                }
+                Text {
+                    width: parent.width
+                    color: page.editor.pythonPreview.error ? Theme.danger : Theme.subtext
+                    font.pixelSize: Theme.fontCaption
+                    text: page.editor.pythonPreviewBusy ? qsTr("正在执行 Python（最长 30 秒）")
+                        : page.editor.pythonPreview.elapsedMs !== undefined
+                            ? (page.editor.pythonPreview.ok ? qsTr("成功") : qsTr("失败")) + " · " + page.editor.pythonPreview.elapsedMs + " ms"
+                            : qsTr("测试结果、输出及异常堆栈")
+                }
+                Rectangle {
+                    width: parent.width
+                    height: 112
+                    radius: Theme.controlRadius
+                    border.color: Theme.subtext
+                    color: "transparent"
+                    clip: true
+                    Flickable {
+                        anchors.fill: parent
+                        anchors.margins: 6
+                        contentWidth: width
+                        contentHeight: Math.max(height, pythonOutput.contentHeight + 4)
+                        clip: true
+                        TextEdit {
+                            id: pythonOutput
+                            objectName: "quickPanelPythonTestOutput"
+                            width: parent.width
+                            height: Math.max(contentHeight, 100)
+                            readOnly: true
+                            selectByMouse: true
+                            textFormat: TextEdit.PlainText
+                            wrapMode: TextEdit.Wrap
+                            color: Theme.text
+                            font.family: "Consolas"
+                            font.pixelSize: 13
+                            text: {
+                                const preview = page.editor.pythonPreview
+                                let sections = []
+                                if (preview.ok === true)
+                                    sections.push("[result]\n" + (preview.result ?? ""))
+                                if (preview.log)
+                                    sections.push(preview.log)
+                                if (preview.error)
+                                    sections.push("[error]\n" + preview.error)
+                                return sections.join("\n\n")
+                            }
+                        }
+                    }
+                }
+            }
             Row {
+                id: editorButtons
                 spacing: 8
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.subtext
+                    font.pixelSize: Theme.fontCaption
+                    text: qsTr("行 %1 · 列 %2").arg(pythonCode.text.substring(0, pythonCode.cursorPosition).split("\n").length)
+                        .arg(pythonCode.cursorPosition - pythonCode.text.lastIndexOf("\n", Math.max(-1, pythonCode.cursorPosition - 1)))
+                }
                 FlatButton {
                     dpr: page.dpr
                     text: qsTr("保存代码")
